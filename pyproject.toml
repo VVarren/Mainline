@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agentcommit"
+version = "0.1.0"
+description = "Trace lines of code back to the Claude Code session that wrote them."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "agentcommit contributors" }]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[project.scripts]
+why = "agentcommit.why:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agentcommit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
