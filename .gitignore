@@ -1,0 +1,32 @@
+# Task and plan files (local only, not committed)
+tasks/
+plans/
+PLAN.md
+*.plan.md
+
+# Provenance data (transcripts can contain secrets)
+*.db
+*.sqlite
+*.sqlite3
+.agentcommit/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Secrets
+.env
+.env.*
+
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
