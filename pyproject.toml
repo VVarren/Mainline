@@ -19,6 +19,7 @@ dev = ["pytest"]
 dev = ["pytest"]
 
 [project.scripts]
+agentcommit = "agentcommit.cli:main"
 why = "agentcommit.why:main"
 
 [tool.hatch.build.targets.wheel]
