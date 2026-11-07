@@ -88,6 +88,16 @@ def _is_commit_segment(segment: str) -> bool:
     return False
 
 
+def is_git_commit(command: str) -> bool:
+    """Return True when any segment of ``command`` invokes ``git commit``."""
+    if not command:
+        return False
+    return any(
+        _is_commit_segment(command[start:end])
+        for start, end in _split_segments(command)
+    )
+
+
 def _safe(value: str) -> bool:
     return bool(value) and _SAFE_VALUE.fullmatch(value) is not None
 
