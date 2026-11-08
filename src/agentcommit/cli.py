@@ -533,6 +533,25 @@ def _bench(args) -> int:
     return 0
 
 
+def _push_retry(args) -> int:
+    from .pushretry import retry
+
+    repo_path = _queue_repo(args.repos_root, args.repo)
+    if repo_path is None:
+        return 1
+
+    failed = False
+    for result in retry(repo_path, args.db, args.repo):
+        if result["status"] == "pushed":
+            print(f"pushed {result['branch']}")
+        elif result["status"] == "gone":
+            print(f"gone {result['branch']}")
+        else:
+            print(f"failed {result['branch']}: {result['error']}")
+            failed = True
+    return 2 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentcommit", description="Trace code lines back to agent sessions.")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -632,6 +651,11 @@ def main(argv: list[str] | None = None) -> int:
     bench_parser.add_argument("--rev", default="main")
     bench_parser.add_argument("--file", action="append", required=True)
 
+    push_retry = subparsers.add_parser("push-retry", help="retry failed agent branch pushes")
+    push_retry.add_argument("--repos-root", required=True)
+    push_retry.add_argument("--db", required=True)
+    push_retry.add_argument("--repo", required=True)
+
     review_parser = subparsers.add_parser("review", help="review agent branches")
     review_sub = review_parser.add_subparsers(dest="review_command", required=True)
 
@@ -673,6 +697,8 @@ def main(argv: list[str] | None = None) -> int:
         return _mount(args)
     if args.command == "bench":
         return _bench(args)
+    if args.command == "push-retry":
+        return _push_retry(args)
     if args.command == "review":
         if args.review_command == "sweep":
             return _review_sweep(args)

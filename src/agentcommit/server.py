@@ -18,7 +18,7 @@ from fastapi.responses import (
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from . import gitread, gitwrite, idempotency, leases, llmreview, mergequeue, predict, provenance, review, risk, scopes, store, tokens
+from . import gitread, gitwrite, idempotency, leases, llmreview, mergequeue, predict, provenance, pushretry, review, risk, scopes, store, tokens
 from . import audit as audit_log
 from . import policy as policy_mod
 from . import upstream as upstream_sync
@@ -537,8 +537,10 @@ def create_app(
             if upstream:
                 try:
                     upstream_sync.push_branch(repo_path, branch)
+                    pushretry.clear(db_path, repo, branch)
                     content["pushed"] = True
                 except UpstreamError as exc:
+                    pushretry.record_failure(db_path, repo, branch, str(exc))
                     content["pushed"] = False
                     content["push_error"] = str(exc)
 
