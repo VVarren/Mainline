@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import mergequeue
+from .policy import Policy, approve, auto_approvable
 
 
 @dataclass
@@ -174,6 +175,41 @@ def list_items(repo_path, db, repo: str, base: str = "main") -> list[ReviewItem]
         if item is not None:
             items.append(item)
     return sorted(items, key=lambda item: item.branch)
+
+
+def sweep(repo_path, db, repo: str, policy: Policy | None = None) -> list[str]:
+    """Queue every review item that policy says can be auto-approved."""
+    if policy is None:
+        policy = Policy()
+
+    queued: list[str] = []
+    for item in list_items(repo_path, db, repo):
+        tests = [test for commit in item.commits for test in commit.tests]
+        paths = [file.path for file in item.files]
+        if not auto_approvable(paths, tests, policy):
+            continue
+
+        already = any(
+            entry.branch == item.branch and entry.sha == item.sha
+            for entry in mergequeue.list_entries(db, repo)
+        )
+        if already:
+            continue
+
+        approve(db, repo=repo, branch=item.branch, sha=item.sha, reviewer="policy:auto")
+        session_id = next(
+            (session for commit in item.commits for session in commit.session_ids),
+            None,
+        )
+        mergequeue.enqueue(
+            db,
+            repo=repo,
+            branch=item.branch,
+            sha=item.sha,
+            session_id=session_id,
+        )
+        queued.append(item.branch)
+    return queued
 
 
 def diff(repo_path, item: ReviewItem) -> str:

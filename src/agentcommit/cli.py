@@ -404,6 +404,21 @@ def _queue_rollback(args) -> int:
     return 0 if result["status"] in ("ok", "reverted") else 2
 
 
+def _review_sweep(args) -> int:
+    from .review import sweep
+
+    repo_path = _queue_repo(args.repos_root, args.repo)
+    if repo_path is None:
+        return 1
+    try:
+        branches = sweep(repo_path, args.db, args.repo)
+    except ValueError as exc:
+        return _fail(str(exc))
+    for branch in branches:
+        print(f"queued {branch}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentcommit", description="Trace code lines back to agent sessions.")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -484,6 +499,14 @@ def main(argv: list[str] | None = None) -> int:
     queue_rollback.add_argument("--window", default="10")
     queue_rollback.add_argument("--ci-timeout", default="600")
 
+    review_parser = subparsers.add_parser("review", help="review agent branches")
+    review_sub = review_parser.add_subparsers(dest="review_command", required=True)
+
+    review_sweep = review_sub.add_parser("sweep", help="queue auto-approvable changes")
+    review_sweep.add_argument("--repos-root", required=True)
+    review_sweep.add_argument("--db", required=True)
+    review_sweep.add_argument("--repo", required=True)
+
     args = parser.parse_args(argv)
     if args.command == "install":
         return _install(args.repo, args.dry_run)
@@ -513,6 +536,9 @@ def main(argv: list[str] | None = None) -> int:
             return _queue_run(args)
         if args.queue_command == "rollback":
             return _queue_rollback(args)
+    if args.command == "review":
+        if args.review_command == "sweep":
+            return _review_sweep(args)
     return 1
 
 
