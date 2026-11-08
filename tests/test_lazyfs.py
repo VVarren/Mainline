@@ -35,7 +35,8 @@ def env(tmp_path):
     git(w, "commit", "-q", "-m", "seed")
     first = git(w, "rev-parse", "HEAD").strip()
     (w / "README.md").write_text("changed\n")
-    git(w, "commit", "-q", "-am", "second")
+    git(w, "add", "README.md")             # not "commit -a": that drops the unpopulated gitlink
+    git(w, "commit", "-q", "-m", "second")
     bare = tmp_path / "repo.git"
     subprocess.run(["git", "clone", "-q", "--bare", str(w), str(bare)], check=True,
                    env={**os.environ, **ENV_BASE})
