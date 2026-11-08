@@ -9,10 +9,11 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
-from . import gitread, gitwrite, idempotency, provenance, scopes, tokens
+from . import gitread, gitwrite, idempotency, leases, provenance, scopes, tokens
 from . import audit as audit_log
 from . import upstream as upstream_sync
 from .gitwrite import OpError
+from .leases import LeaseConflict, LeaseError
 from .upstream import UpstreamError
 
 _REPO_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
@@ -46,6 +47,33 @@ class ChangeResponse(BaseModel):
     sha: str | None = None
     branch: str | None = None
     conflicts: list[str] | None = None
+
+
+class LeaseCreate(BaseModel):
+    path: str
+    mode: str
+    holder: str | None = None
+    ttl_seconds: int | None = None
+
+
+class LeaseRenew(BaseModel):
+    holder: str | None = None
+    ttl_seconds: int | None = None
+
+
+def _lease_json(lease) -> dict:
+    return {
+        "id": lease.id,
+        "repo": lease.repo,
+        "path": lease.path,
+        "mode": lease.mode,
+        "holder": lease.holder,
+        "created_at": lease.created_at.isoformat(),
+        "expires_at": lease.expires_at.isoformat(),
+        "released_at": (
+            lease.released_at.isoformat() if lease.released_at is not None else None
+        ),
+    }
 
 
 def _validate_author(author: Author) -> tuple[str, str]:
@@ -115,6 +143,24 @@ def create_app(
             raise HTTPException(
                 status_code=403, detail=f"token does not allow path {path}"
             )
+
+    def resolve_holder(token, requested: str | None) -> str:
+        if token is not None and token.session_id:
+            if requested is not None and requested != token.session_id:
+                raise HTTPException(
+                    status_code=403,
+                    detail="token is bound to a different session",
+                )
+            return token.session_id
+        if not requested:
+            raise HTTPException(status_code=400, detail="holder is required")
+        return requested
+
+    def valid_lease_path(path: str) -> str:
+        try:
+            return leases._validate_path(path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     def repo_from_path(path: str) -> str | None:
         prefix = "/repos/"
@@ -408,5 +454,100 @@ def create_app(
         except gitread.GitReadError as exc:
             _handle_read_error(exc)
         return {"branch": branch, "sha": sha}
+
+    @app.post("/repos/{repo}/leases")
+    def create_lease(repo: str, body: LeaseCreate, http_request: Request):
+        token = http_request.state.token
+        require_repo_scope(token, repo)
+        repo_path_for(repo)
+
+        if body.mode not in ("read", "write"):
+            raise HTTPException(status_code=400, detail=f"invalid mode: {body.mode}")
+        require_action(token, "read" if body.mode == "read" else "commit")
+        require_path(token, body.path)
+        holder = resolve_holder(token, body.holder)
+        ttl = 600 if body.ttl_seconds is None else body.ttl_seconds
+        try:
+            lease = leases.acquire(
+                db_path,
+                repo=repo,
+                path=body.path,
+                mode=body.mode,
+                holder=holder,
+                ttl_seconds=ttl,
+            )
+        except LeaseConflict as exc:
+            return JSONResponse(
+                content={
+                    "status": "conflict",
+                    "conflicts": [_lease_json(item) for item in exc.conflicts],
+                },
+                status_code=409,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return JSONResponse(content=_lease_json(lease), status_code=201)
+
+    @app.get("/repos/{repo}/leases")
+    def list_leases(
+        repo: str, http_request: Request, path: str | None = Query(None)
+    ) -> dict:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
+        repo_path_for(repo)
+        require_action(token, "read")
+
+        if path is None:
+            if token is not None and not scopes.has_full_path_access(token):
+                raise HTTPException(
+                    status_code=403,
+                    detail="token does not allow listing every path",
+                )
+            active_path = None
+        else:
+            require_path(token, path)
+            active_path = valid_lease_path(path)
+
+        return {"leases": [_lease_json(item) for item in leases.active(db_path, repo, active_path)]}
+
+    @app.post("/repos/{repo}/leases/{lease_id}/renew")
+    def renew_lease(
+        repo: str, lease_id: str, body: LeaseRenew, http_request: Request
+    ):
+        token = http_request.state.token
+        require_repo_scope(token, repo)
+        repo_path_for(repo)
+        holder = resolve_holder(token, body.holder)
+
+        lease = leases.get(db_path, lease_id)
+        if lease is None or lease.repo != repo:
+            raise HTTPException(status_code=404, detail="unknown lease")
+        ttl = 600 if body.ttl_seconds is None else body.ttl_seconds
+        try:
+            renewed = leases.renew(db_path, lease_id, holder, ttl_seconds=ttl)
+        except LeaseError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _lease_json(renewed)
+
+    @app.delete("/repos/{repo}/leases/{lease_id}")
+    def release_lease(
+        repo: str,
+        lease_id: str,
+        http_request: Request,
+        holder: str | None = Query(None),
+    ) -> Response:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
+        repo_path_for(repo)
+        resolved = resolve_holder(token, holder)
+
+        lease = leases.get(db_path, lease_id)
+        if lease is None or lease.repo != repo:
+            raise HTTPException(status_code=404, detail="unknown lease")
+        if not leases.release(db_path, lease_id, resolved):
+            raise HTTPException(status_code=404, detail="unknown lease")
+        return Response(status_code=204)
 
     return app
