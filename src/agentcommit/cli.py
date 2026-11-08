@@ -487,6 +487,38 @@ def _mount(args) -> int:
     return 0
 
 
+def _bench(args) -> int:
+    from .bench import compare
+
+    repo_path = _queue_repo(args.repos_root, args.repo)
+    if repo_path is None:
+        return 1
+    try:
+        result = compare(repo_path, args.rev, args.file)
+    except FileNotFoundError as exc:
+        return _fail(f"file not found: {exc}")
+    except KeyError:
+        return _fail(f"unknown revision: {args.rev}")
+    except ValueError as exc:
+        return _fail(str(exc))
+    except RuntimeError as exc:
+        return _fail(str(exc))
+    except OSError as exc:
+        return _fail(str(exc))
+
+    clone = result["clone"]
+    lazy = result["lazy"]
+    print("method seconds bytes objects")
+    print(f"clone {clone['seconds']:.3f} {clone['bytes_on_disk']} -")
+    print(
+        f"lazy {lazy['all_files_seconds']:.3f} "
+        f"{lazy['bytes_fetched']} {lazy['objects_fetched']}"
+    )
+    print(f"first-file {lazy['first_file_seconds']:.3f}")
+    print(f"repo-bytes {result['repo_bytes']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentcommit", description="Trace code lines back to agent sessions.")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -579,6 +611,12 @@ def main(argv: list[str] | None = None) -> int:
     mount_parser.add_argument("--shared-cache")
     mount_parser.add_argument("--token-file")
 
+    bench_parser = subparsers.add_parser("bench", help="compare a full clone with lazy reads")
+    bench_parser.add_argument("--repos-root", required=True)
+    bench_parser.add_argument("--repo", required=True)
+    bench_parser.add_argument("--rev", default="main")
+    bench_parser.add_argument("--file", action="append", required=True)
+
     review_parser = subparsers.add_parser("review", help="review agent branches")
     review_sub = review_parser.add_subparsers(dest="review_command", required=True)
 
@@ -618,6 +656,8 @@ def main(argv: list[str] | None = None) -> int:
             return _queue_rollback(args)
     if args.command == "mount":
         return _mount(args)
+    if args.command == "bench":
+        return _bench(args)
     if args.command == "review":
         if args.review_command == "sweep":
             return _review_sweep(args)
