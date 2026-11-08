@@ -38,7 +38,7 @@ def ensure_mirror(repos_root: str | Path, name: str, remote_url: str) -> Path:
 
     Path(repos_root).mkdir(parents=True, exist_ok=True)
     proc = subprocess.run(
-        ["git", "clone", "--bare", str(remote_url), str(path)],
+        ["git", "clone", "--bare", "--", str(remote_url), str(path)],
         capture_output=True,
         text=True,
         encoding="utf-8",

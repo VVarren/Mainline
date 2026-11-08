@@ -17,6 +17,7 @@ from fastapi.responses import (
 )
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from . import gitread, gitwrite, idempotency, leases, llmreview, mergequeue, predict, provenance, pushretry, review, risk, scopes, store, tokens
 from . import audit as audit_log
@@ -255,7 +256,8 @@ def create_app(
                 response = await call_next(http_request)
             except Exception as exc:
                 try:
-                    audit_log.record(
+                    await run_in_threadpool(
+                        audit_log.record,
                         db_path,
                         method=http_request.method,
                         path=http_request.url.path,
@@ -282,7 +284,8 @@ def create_app(
             if session_id is None:
                 session_id = getattr(http_request.state, "audit_session_id", None)
             try:
-                audit_log.record(
+                await run_in_threadpool(
+                    audit_log.record,
                     db_path,
                     method=http_request.method,
                     path=http_request.url.path,
