@@ -247,3 +247,11 @@ def test_bad_op_changes_nothing(bare):
         apply(bare, "agent/x", tip(bare), [{"write": "../x", "content": "1"}])
     assert git(bare, "for-each-ref") == before
     assert not exists(bare, "agent/x")
+
+
+def test_conflict_paths_not_quoted(bare):
+    base = tip(bare)
+    advance(bare, "main", [{"write": "dir é/ü x.txt", "content": "THEIRS\n"}])
+    res = apply(bare, "main", base, [{"write": "dir é/ü x.txt", "content": "OURS\n"}])
+    assert res.status == "conflict"
+    assert res.conflicts == ["dir é/ü x.txt"]
