@@ -22,18 +22,18 @@ def fake_ci(bad=(), flaky_once=(), calls=None):
 
 def test_empty():
     calls = []
-    assert find_bad([], tester(calls=calls)) == BisectResult([], [], [], 0)
+    assert find_bad([], fake_ci(calls=calls)) == BisectResult([], [], [], 0)
     assert calls == []
 
 
 def test_all_good_one_run():
-    r = find_bad(list("abcdefgh"), tester())
+    r = find_bad(list("abcdefgh"), fake_ci())
     assert r == BisectResult(list("abcdefgh"), [], [], 1)
 
 
 def test_one_bad_in_eight_with_retry():
     calls = []
-    r = find_bad(list("abcdefgh"), tester(bad={"f"}, calls=calls))
+    r = find_bad(list("abcdefgh"), fake_ci(bad={"f"}, calls=calls))
     assert r.good == list("abcdegh")
     assert r.bad == ["f"]
     assert r.flaky == []
@@ -51,23 +51,23 @@ def test_one_bad_in_eight_with_retry():
 
 
 def test_one_bad_without_retry():
-    r = find_bad(list("abcdefgh"), tester(bad={"f"}), retry_singletons=False)
+    r = find_bad(list("abcdefgh"), fake_ci(bad={"f"}), retry_singletons=False)
     assert r.bad == ["f"] and r.runs == 7
 
 
 def test_several_bad():
-    r = find_bad(list("abcdefgh"), tester(bad={"b", "g"}))
+    r = find_bad(list("abcdefgh"), fake_ci(bad={"b", "g"}))
     assert r.bad == ["b", "g"]
     assert r.good == list("acdefh")
 
 
 def test_all_bad():
-    r = find_bad(list("abc"), tester(bad=set("abc")))
+    r = find_bad(list("abc"), fake_ci(bad=set("abc")))
     assert r.bad == list("abc") and r.good == []
 
 
 def test_single_bad_item():
-    r = find_bad(["x"], tester(bad={"x"}))
+    r = find_bad(["x"], fake_ci(bad={"x"}))
     assert r == BisectResult([], ["x"], [], 2)
 
 
