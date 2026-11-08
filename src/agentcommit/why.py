@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -96,15 +98,100 @@ def _print_transcript(repo: Path, session_id: str, lines: int) -> None:
     if transcript is None:
         print("transcript not found")
         return
-    tail = transcript.splitlines()[-lines:]
-    print(f"--- transcript (last {lines} lines) ---")
-    print("\n".join(tail))
+    entries = [e for raw in transcript.splitlines() for e in _render_entry(raw)]
+    print(f"--- transcript (last {lines} entries) ---")
+    print("\n".join(entries[-lines:]))
+
+
+MAX_WIDTH = 200
+_REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.DOTALL)
+
+
+def _shorten(text: str) -> str:
+    """Drop system reminders, collapse whitespace, and cap the length."""
+    text = " ".join(_REMINDER.sub(" ", text).split())
+    if len(text) > MAX_WIDTH:
+        text = text[: MAX_WIDTH - 1] + "…"
+    return text
+
+
+def _text_of(content: object) -> str:
+    """Flatten message or tool-result content into plain text."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(
+            b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"
+        )
+    return ""
+
+
+def _render_entry(raw: str) -> list[str]:
+    """Turn one transcript line into zero or more short display lines.
+
+    Only the conversation is kept: user prompts, Claude's replies, tool calls
+    and tool results. Internal records (API requests, snapshots, metadata),
+    thinking, meta messages and subagent entries are skipped. Lines that are
+    not JSON are shown as-is, shortened.
+    """
+    raw = raw.strip()
+    if not raw:
+        return []
+    try:
+        entry = json.loads(raw)
+    except ValueError:
+        return [_shorten(raw)]
+    if not isinstance(entry, dict):
+        return [_shorten(raw)]
+    if entry.get("type") not in ("user", "assistant") or entry.get("isMeta") or entry.get("isSidechain"):
+        return []
+    message = entry.get("message")
+    if not isinstance(message, dict):
+        return []
+    content = message.get("content")
+
+    out: list[str] = []
+    if entry["type"] == "user":
+        if isinstance(content, str):
+            text = _shorten(content)
+            if text:
+                out.append(f"user: {text}")
+        elif isinstance(content, list):
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "tool_result":
+                    out.append(f"  result: {_shorten(_text_of(block.get('content')))}")
+                elif block.get("type") == "text":
+                    text = _shorten(block.get("text", ""))
+                    if text:
+                        out.append(f"user: {text}")
+        return out
+
+    for block in content if isinstance(content, list) else []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text":
+            text = _shorten(block.get("text", ""))
+            if text:
+                out.append(f"claude: {text}")
+        elif block.get("type") == "tool_use":
+            tool_input = block.get("input")
+            detail = ""
+            if isinstance(tool_input, dict):
+                detail = next(
+                    (str(tool_input[k]) for k in ("command", "file_path", "pattern", "url", "description")
+                     if tool_input.get(k)),
+                    json.dumps(tool_input),
+                )
+            out.append(f"  tool {block.get('name', '?')}: {_shorten(detail)}")
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = _Parser(prog="why", usage=USAGE, description="Show the agent session behind a line of code.")
     parser.add_argument("target", nargs="?", help="<file>:<line>")
-    parser.add_argument("--lines", default="40", metavar="N", help="transcript lines to show (default 40)")
+    parser.add_argument("--lines", default="40", metavar="N", help="transcript entries to show (default 40)")
     args = parser.parse_args(argv)
 
     if args.target is None:
