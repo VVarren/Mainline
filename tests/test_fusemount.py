@@ -325,3 +325,12 @@ def test_real_mount(env):
         unmount = ["fusermount", "-u"] if sys.platform.startswith("linux") else ["umount"]
         subprocess.run([*unmount, str(env["mnt"])], check=False)
         proc.wait(timeout=10)
+
+
+def test_cli_server_unreachable(capsys, env, monkeypatch):
+    fake = FakeFuseModule()
+    monkeypatch.setattr(fusemount, "load_fuse", lambda: fake)
+    code, out, err = run_cli(capsys, "--server", "http://127.0.0.1:9", "--repo", "myapp", "--rev", "main",
+                             "--mountpoint", str(env["mnt"]), "--cache-dir", str(env["tmp"] / "c5"))
+    assert code == 1 and err.startswith("agentcommit: ")
+    assert fake.calls == []
