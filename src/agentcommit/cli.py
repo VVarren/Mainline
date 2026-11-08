@@ -136,12 +136,104 @@ def _install(repo_arg: str | None, dry_run: bool) -> int:
     return 0
 
 
+def _parse_ttl(value: str) -> int:
+    text = value if isinstance(value, str) else ""
+    if text.isdigit():
+        seconds = int(text)
+    elif len(text) > 1 and text[-1] in "smhd" and text[:-1].isdigit():
+        multiplier = {"s": 1, "m": 60, "h": 3600, "d": 86400}[text[-1]]
+        seconds = int(text[:-1]) * multiplier
+    else:
+        raise ValueError(f"invalid --ttl value: {value!r}")
+    if seconds <= 0:
+        raise ValueError(f"invalid --ttl value: {value!r}")
+    return seconds
+
+
+def _token_create(args) -> int:
+    from . import tokens
+
+    try:
+        ttl = _parse_ttl(args.ttl)
+    except ValueError as exc:
+        return _fail(str(exc))
+
+    branches = args.branch if args.branch else ["agent/*"]
+    paths = args.path if args.path else []
+    try:
+        token, token_string = tokens.create_token(
+            args.db,
+            repo=args.repo,
+            branches=branches,
+            paths=paths,
+            actions=args.action,
+            session_id=args.session,
+            label=args.label,
+            ttl_seconds=ttl,
+        )
+    except ValueError as exc:
+        return _fail(str(exc))
+
+    print(token_string)
+    print(f"id {token.id} expires {token.expires_at.isoformat()}", file=sys.stderr)
+    return 0
+
+
+def _token_list(args) -> int:
+    from . import tokens
+
+    for token in tokens.list_tokens(args.db):
+        paths = ",".join(token.paths) if token.paths else "*"
+        line = (
+            f"{token.id} repo={token.repo}"
+            f" actions={','.join(token.actions)}"
+            f" branches={','.join(token.branches)}"
+            f" paths={paths}"
+            f" session={token.session_id or '-'}"
+            f" expires={token.expires_at.isoformat()}"
+        )
+        if token.revoked_at is not None:
+            line += " revoked"
+        print(line)
+    return 0
+
+
+def _token_revoke(args) -> int:
+    from . import tokens
+
+    if not tokens.revoke_token(args.db, args.id):
+        return _fail(f"unknown or already revoked token: {args.id}")
+    print(f"revoked {args.id}")
+    return 0
+
+
+def _audit(args) -> int:
+    from . import audit
+
+    try:
+        entries = audit.recent(
+            args.db, args.limit, token_id=args.token_id, repo=args.repo
+        )
+    except ValueError as exc:
+        return _fail(str(exc))
+
+    for entry in entries:
+        print(
+            f"{entry['ts']} {entry['status']} {entry['method']} {entry['path']}"
+            f" repo={entry['repo'] or '-'}"
+            f" token={entry['token_id'] or '-'}"
+            f" session={entry['session_id'] or '-'}"
+        )
+    return 0
+
+
 def _serve(
     repos_root: str,
     db: str,
     repos: list[str],
     host: str,
     port: int,
+    no_auth: bool = False,
 ) -> int:
     from . import upstream as upstream_sync
     from .server import create_app
@@ -155,7 +247,13 @@ def _serve(
         except (ValueError, upstream_sync.UpstreamError) as exc:
             return _fail(str(exc))
 
-    app = create_app(repos_root, db, upstream=bool(repos))
+    app = create_app(
+        repos_root,
+        db,
+        upstream=bool(repos),
+        require_auth=not no_auth,
+        audit=not no_auth,
+    )
 
     import uvicorn
 
@@ -179,12 +277,52 @@ def main(argv: list[str] | None = None) -> int:
     )
     serve_parser.add_argument("--host", default="127.0.0.1")
     serve_parser.add_argument("--port", type=int, default=8000)
+    serve_parser.add_argument(
+        "--no-auth", action="store_true", help="disable authentication and audit logging"
+    )
+
+    token_parser = subparsers.add_parser("token", help="manage API tokens")
+    token_sub = token_parser.add_subparsers(dest="token_command", required=True)
+
+    token_create = token_sub.add_parser("create", help="create a token")
+    token_create.add_argument("--db", required=True)
+    token_create.add_argument("--repo", required=True)
+    token_create.add_argument("--action", action="append", required=True)
+    token_create.add_argument("--branch", action="append")
+    token_create.add_argument("--path", action="append")
+    token_create.add_argument("--session")
+    token_create.add_argument("--label")
+    token_create.add_argument("--ttl", default="1h")
+
+    token_list = token_sub.add_parser("list", help="list tokens")
+    token_list.add_argument("--db", required=True)
+
+    token_revoke = token_sub.add_parser("revoke", help="revoke a token")
+    token_revoke.add_argument("--db", required=True)
+    token_revoke.add_argument("id", metavar="ID")
+
+    audit_parser = subparsers.add_parser("audit", help="show recent audit entries")
+    audit_parser.add_argument("--db", required=True)
+    audit_parser.add_argument("--limit", type=int, default=50)
+    audit_parser.add_argument("--repo")
+    audit_parser.add_argument("--token", dest="token_id")
 
     args = parser.parse_args(argv)
     if args.command == "install":
         return _install(args.repo, args.dry_run)
     if args.command == "serve":
-        return _serve(args.repos_root, args.db, args.repo, args.host, args.port)
+        return _serve(
+            args.repos_root, args.db, args.repo, args.host, args.port, args.no_auth
+        )
+    if args.command == "token":
+        if args.token_command == "create":
+            return _token_create(args)
+        if args.token_command == "list":
+            return _token_list(args)
+        if args.token_command == "revoke":
+            return _token_revoke(args)
+    if args.command == "audit":
+        return _audit(args)
     return 1
 
 
