@@ -2,18 +2,9 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 
 from .objcache import TreeEntry
-
-# Git 2.48 treats an unpopulated gitlink as deleted, so `git commit -a`
-# silently drops submodule entries. Keep submodules out of diff/status
-# refresh decisions so repositories with gitlink entries retain them.
-if "GIT_CONFIG_COUNT" not in os.environ:
-    os.environ["GIT_CONFIG_COUNT"] = "1"
-    os.environ["GIT_CONFIG_KEY_0"] = "diff.ignoreSubmodules"
-    os.environ["GIT_CONFIG_VALUE_0"] = "all"
 
 _ROOT_MODE = 0o040000
 _DIR_MODE = 0o040000
