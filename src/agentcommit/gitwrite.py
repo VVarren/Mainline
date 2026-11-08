@@ -59,6 +59,7 @@ def _run(
         ["git", "-C", str(repo), *args],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         env=env,
         input=input,
     )
@@ -114,9 +115,11 @@ def build_commit(
                     env,
                 )
             else:
-                listing = _run(repo, ["ls-files", "--stage", "--", path], env)
+                listing = _run(repo, ["ls-files", "-z", "--stage", "--", path], env)
                 present = any(
-                    line.partition("\t")[2] == path for line in listing.splitlines()
+                    entry.partition("\t")[2] == path
+                    for entry in listing.split("\0")
+                    if entry
                 )
                 if not present:
                     raise OpError(f"cannot delete {path!r}: not a file at base")
