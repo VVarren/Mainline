@@ -5,11 +5,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
-from . import gitread, gitwrite, provenance
+from . import gitread, gitwrite, idempotency, provenance
 from .gitwrite import OpError
 
 _REPO_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
@@ -81,10 +81,9 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"unknown repository: {repo}")
         return repo_path
 
-    @app.post("/repos/{repo}/changes", response_model=ChangeResponse)
-    def create_change(repo: str, request: ChangeRequest) -> JSONResponse:
-        repo_path = repo_path_for(repo)
-
+    def _run_change(
+        repo_path: Path, repo: str, request: ChangeRequest
+    ) -> tuple[int, dict]:
         branch = request.branch
         if not branch.startswith("agent/") or len(branch) <= len("agent/"):
             raise HTTPException(
@@ -107,7 +106,9 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         if not request.message.strip():
-            raise HTTPException(status_code=400, detail="commit message must not be empty")
+            raise HTTPException(
+                status_code=400, detail="commit message must not be empty"
+            )
 
         try:
             message = provenance.with_trailers(request.message, prov)
@@ -131,18 +132,56 @@ def create_app(
             body = ChangeResponse(
                 status=result.status, sha=result.sha, branch=branch
             )
-            return JSONResponse(
-                content=body.model_dump(exclude_none=True), status_code=201
-            )
+            return 201, body.model_dump(exclude_none=True)
 
         if result.status == "conflict":
             body = ChangeResponse(status="conflict", conflicts=result.conflicts)
-            return JSONResponse(
-                content=body.model_dump(exclude_none=True), status_code=409
-            )
+            return 409, body.model_dump(exclude_none=True)
 
         body = ChangeResponse(status="retry_exhausted", conflicts=[])
-        return JSONResponse(content=body.model_dump(exclude_none=True), status_code=409)
+        return 409, body.model_dump(exclude_none=True)
+
+    @app.post("/repos/{repo}/changes", response_model=ChangeResponse)
+    def create_change(
+        repo: str, request: ChangeRequest, http_request: Request
+    ) -> JSONResponse:
+        repo_path = repo_path_for(repo)
+
+        key = http_request.headers.get("idempotency-key")
+        if key is not None and (key == "" or len(key) > 200):
+            raise HTTPException(
+                status_code=400,
+                detail="Idempotency-Key must be between 1 and 200 characters",
+            )
+
+        if key is not None:
+            req_hash = idempotency.request_hash(request.model_dump())
+            outcome, stored_status, stored_body = idempotency.begin(
+                db_path, repo, key, req_hash
+            )
+            if outcome == "replay":
+                return JSONResponse(content=stored_body, status_code=stored_status)
+            if outcome == "mismatch":
+                raise HTTPException(
+                    status_code=422,
+                    detail="Idempotency-Key was already used with a different request",
+                )
+            if outcome == "in_progress":
+                raise HTTPException(
+                    status_code=409,
+                    detail="a request with this Idempotency-Key is still running",
+                )
+
+        try:
+            status_code, content = _run_change(repo_path, repo, request)
+        except Exception:
+            if key is not None:
+                idempotency.abandon(db_path, repo, key)
+            raise
+
+        if key is not None:
+            idempotency.finish(db_path, repo, key, status_code, content)
+        return JSONResponse(content=content, status_code=status_code)
 
     @app.get("/repos/{repo}/tree")
     def read_tree(
