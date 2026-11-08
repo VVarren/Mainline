@@ -234,6 +234,7 @@ def _serve(
     host: str,
     port: int,
     no_auth: bool = False,
+    enforce_leases: bool = False,
 ) -> int:
     from . import upstream as upstream_sync
     from .server import create_app
@@ -253,6 +254,7 @@ def _serve(
         upstream=bool(repos),
         require_auth=not no_auth,
         audit=not no_auth,
+        enforce_leases=enforce_leases,
     )
 
     import uvicorn
@@ -279,6 +281,11 @@ def main(argv: list[str] | None = None) -> int:
     serve_parser.add_argument("--port", type=int, default=8000)
     serve_parser.add_argument(
         "--no-auth", action="store_true", help="disable authentication and audit logging"
+    )
+    serve_parser.add_argument(
+        "--enforce-leases",
+        action="store_true",
+        help="refuse commits that conflict with another holder's write lease",
     )
 
     token_parser = subparsers.add_parser("token", help="manage API tokens")
@@ -312,7 +319,13 @@ def main(argv: list[str] | None = None) -> int:
         return _install(args.repo, args.dry_run)
     if args.command == "serve":
         return _serve(
-            args.repos_root, args.db, args.repo, args.host, args.port, args.no_auth
+            args.repos_root,
+            args.db,
+            args.repo,
+            args.host,
+            args.port,
+            args.no_auth,
+            args.enforce_leases,
         )
     if args.command == "token":
         if args.token_command == "create":

@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
-from . import gitread, gitwrite, idempotency, leases, provenance, scopes, tokens
+from . import gitread, gitwrite, idempotency, leases, predict, provenance, scopes, tokens
 from . import audit as audit_log
 from . import upstream as upstream_sync
 from .gitwrite import OpError
@@ -61,7 +61,20 @@ class LeaseRenew(BaseModel):
     ttl_seconds: int | None = None
 
 
+def _op_paths(ops) -> list[str]:
+    paths: list[str] = []
+    for op in ops:
+        if not isinstance(op, dict):
+            continue
+        for field in ("write", "delete"):
+            value = op.get(field)
+            if isinstance(value, str):
+                paths.append(value)
+    return paths
+
+
 def _lease_json(lease) -> dict:
+    """Serialize a lease for API responses."""
     return {
         "id": lease.id,
         "repo": lease.repo,
@@ -100,6 +113,7 @@ def create_app(
     upstream: bool = False,
     require_auth: bool = False,
     audit: bool = False,
+    enforce_leases: bool = False,
 ) -> FastAPI:
     """Create the commit API app rooted at ``repos_root``."""
     repos_root = Path(repos_root)
@@ -292,6 +306,36 @@ def create_app(
                 except UpstreamError as exc:
                     content["pushed"] = False
                     content["push_error"] = str(exc)
+
+            op_paths = _op_paths(request.ops)
+            warnings: list[dict] = []
+            for item in leases.conflicts(
+                db_path, repo, op_paths, request.provenance.session_id
+            ):
+                warnings.append(
+                    {
+                        "kind": "lease",
+                        "path": item.path,
+                        "holder": item.holder,
+                        "lease_id": item.id,
+                    }
+                )
+            try:
+                branch_overlaps = predict.overlapping_branches(
+                    repo_path, op_paths, exclude_branch=branch
+                )
+            except ValueError:
+                branch_overlaps = []
+            for item in branch_overlaps:
+                warnings.append(
+                    {
+                        "kind": "branch",
+                        "branch": item["branch"],
+                        "paths": item["paths"],
+                    }
+                )
+            if warnings:
+                content["warnings"] = warnings
             return 201, content
 
         if result.status == "conflict":
@@ -338,6 +382,19 @@ def create_app(
                 raise HTTPException(
                     status_code=403,
                     detail="token is bound to a different session",
+                )
+
+        if enforce_leases:
+            locked = leases.conflicts(
+                db_path, repo, _op_paths(request.ops), request.provenance.session_id
+            )
+            if locked:
+                return JSONResponse(
+                    content={
+                        "status": "locked",
+                        "leases": [_lease_json(item) for item in locked],
+                    },
+                    status_code=423,
                 )
 
         key = http_request.headers.get("idempotency-key")

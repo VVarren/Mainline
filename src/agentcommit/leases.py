@@ -189,7 +189,10 @@ def acquire(
                 for lease in live
                 if lease.holder != holder
                 and overlaps(lease.path, path)
-                and (effective == "write" or lease.mode == "write")
+                and (
+                    effective == "write"
+                    or (lease.mode == "write" and lease.path == path)
+                )
             ]
             if clashes:
                 raise LeaseConflict(sorted(clashes, key=_sort_key))
