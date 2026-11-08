@@ -419,6 +419,68 @@ def _review_sweep(args) -> int:
     return 0
 
 
+def _mount(args) -> int:
+    from . import fusemount
+    from .lazyfs import LazyTree
+    from .objcache import LayeredCache, ObjectCache
+    from .objclient import LocalSource, ObjectStore
+
+    if _REPO_NAME.fullmatch(args.repo) is None:
+        return _fail(f"invalid repository name: {args.repo!r}")
+    if (args.server is None) == (args.repos_root is None):
+        return _fail("exactly one of --server or --repos-root is required")
+
+    mountpoint = Path(args.mountpoint).expanduser()
+    if not mountpoint.is_dir():
+        return _fail(f"mountpoint is not a directory: {args.mountpoint}")
+    try:
+        if any(mountpoint.iterdir()):
+            return _fail(f"mountpoint is not empty: {args.mountpoint}")
+    except OSError as exc:
+        return _fail(f"could not inspect mountpoint: {exc}")
+
+    if args.repos_root is not None:
+        repo_path = Path(args.repos_root).expanduser() / f"{args.repo}.git"
+        if not repo_path.is_dir():
+            return _fail(f"repository not found: {args.repo}")
+        source = LocalSource(repo_path)
+    else:
+        token = None
+        if args.token_file is not None:
+            try:
+                token = Path(args.token_file).expanduser().read_text().strip()
+            except OSError as exc:
+                return _fail(f"could not read token file: {exc}")
+        from . import objclient
+
+        source = objclient.HttpSource(args.server, args.repo, token=token)
+
+    cache_dir = (
+        Path(args.cache_dir).expanduser()
+        if args.cache_dir
+        else Path.home() / ".cache" / "agentcommit" / "objects"
+    )
+    shared = (
+        ObjectCache(Path(args.shared_cache).expanduser())
+        if args.shared_cache
+        else None
+    )
+    cache = LayeredCache(ObjectCache(cache_dir), shared)
+
+    try:
+        tree = LazyTree(ObjectStore(source, cache), args.rev)
+    except KeyError:
+        return _fail(f"unknown revision: {args.rev}")
+    except PermissionError:
+        return _fail("permission denied; check the token supplied via --token-file")
+
+    try:
+        fusemount.mount(tree, mountpoint)
+    except fusemount.FuseUnavailable as exc:
+        return _fail(str(exc))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentcommit", description="Trace code lines back to agent sessions.")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -499,6 +561,18 @@ def main(argv: list[str] | None = None) -> int:
     queue_rollback.add_argument("--window", default="10")
     queue_rollback.add_argument("--ci-timeout", default="600")
 
+    mount_parser = subparsers.add_parser(
+        "mount", help="mount a revision as a read-only folder", allow_abbrev=False
+    )
+    mount_parser.add_argument("--server")
+    mount_parser.add_argument("--repos-root")
+    mount_parser.add_argument("--repo", required=True)
+    mount_parser.add_argument("--rev", required=True)
+    mount_parser.add_argument("--mountpoint", required=True)
+    mount_parser.add_argument("--cache-dir")
+    mount_parser.add_argument("--shared-cache")
+    mount_parser.add_argument("--token-file")
+
     review_parser = subparsers.add_parser("review", help="review agent branches")
     review_sub = review_parser.add_subparsers(dest="review_command", required=True)
 
@@ -536,6 +610,8 @@ def main(argv: list[str] | None = None) -> int:
             return _queue_run(args)
         if args.queue_command == "rollback":
             return _queue_rollback(args)
+    if args.command == "mount":
+        return _mount(args)
     if args.command == "review":
         if args.review_command == "sweep":
             return _review_sweep(args)
