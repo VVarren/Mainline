@@ -229,3 +229,15 @@ def test_parameterized(db):
     finish(db, e.id, status="rejected", log="'; DROP TABLE queue; --")
     assert get(db, e.id).log == "'; DROP TABLE queue; --"
     assert len(list_entries(db, "myapp")) == 1
+
+
+def test_existing_db_without_queue_table(db):
+    import sqlite3
+    db.parent.mkdir(parents=True)
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE tokens (id TEXT)")
+    conn.commit()
+    conn.close()
+    assert next_batch(db, "myapp", 3) == []
+    assert list_entries(db, "myapp") == []
+    assert requeue_testing(db, "myapp") == 0
