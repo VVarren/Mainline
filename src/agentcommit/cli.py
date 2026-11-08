@@ -425,6 +425,8 @@ def _mount(args) -> int:
     from .objcache import LayeredCache, ObjectCache
     from .objclient import LocalSource, ObjectStore
 
+    import httpx
+
     if _REPO_NAME.fullmatch(args.repo) is None:
         return _fail(f"invalid repository name: {args.repo!r}")
     if (args.server is None) == (args.repos_root is None):
@@ -473,6 +475,10 @@ def _mount(args) -> int:
         return _fail(f"unknown revision: {args.rev}")
     except PermissionError:
         return _fail("permission denied; check the token supplied via --token-file")
+    except httpx.HTTPError as exc:
+        return _fail(f"could not reach the server: {exc}")
+    except (RuntimeError, OSError) as exc:
+        return _fail(f"could not reach the server: {exc}")
 
     try:
         fusemount.mount(tree, mountpoint)
