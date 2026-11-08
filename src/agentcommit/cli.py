@@ -321,7 +321,7 @@ def _queue_repo(repos_root: str, repo: str) -> Path | None:
 
 
 def _summary_line(summary: dict) -> str:
-    return (
+    line = (
         f"processed={summary['processed']}"
         f" merged={len(summary['merged'])}"
         f" rejected={len(summary['rejected'])}"
@@ -330,6 +330,12 @@ def _summary_line(summary: dict) -> str:
         f" ci_runs={summary['ci_runs']}"
         f" main={summary['main'] or '-'}"
     )
+    if "pushed" in summary:
+        line += " pushed=yes" if summary["pushed"] else " pushed=no"
+        if summary.get("push_error"):
+            error = " ".join(str(summary["push_error"]).split())
+            line += f" push_error={error}"
+    return line
 
 
 def _queue_run(args) -> int:
@@ -348,6 +354,12 @@ def _queue_run(args) -> int:
     except ValueError as exc:
         return _fail(str(exc))
 
+    if args.push_main:
+        from . import upstream as upstream_sync
+
+        if not upstream_sync.has_origin(repo_path):
+            return _fail("repository has no origin remote")
+
     requeued = mergequeue.requeue_testing(args.db, args.repo)
     if requeued > 0:
         print(f"requeued {requeued} stuck entries", file=sys.stderr)
@@ -359,6 +371,7 @@ def _queue_run(args) -> int:
             args.repo,
             ci,
             batch_size=batch_size,
+            push_main=args.push_main,
         )
         print(_summary_line(summary))
         return 0
@@ -371,6 +384,7 @@ def _queue_run(args) -> int:
                 args.repo,
                 ci,
                 batch_size=batch_size,
+                push_main=args.push_main,
             )
             if summary["processed"] > 0:
                 print(_summary_line(summary))
@@ -590,6 +604,7 @@ def main(argv: list[str] | None = None) -> int:
     queue_run.add_argument("--loop", action="store_true")
     queue_run.add_argument("--interval", default="30")
     queue_run.add_argument("--ci-timeout", default="600")
+    queue_run.add_argument("--push-main", action="store_true")
 
     queue_rollback = queue_sub.add_parser("rollback", help="revert the queue merge that broke main")
     queue_rollback.add_argument("--repos-root", required=True)
