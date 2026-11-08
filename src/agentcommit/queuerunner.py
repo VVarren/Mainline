@@ -41,8 +41,11 @@ def process_batch(
     *,
     batch_size: int = 8,
     branch: str = "main",
+    push_main: bool = False,
 ) -> dict:
     """Claim, test, and land one batch of queued entries."""
+    from . import upstream
+
     repo_path = Path(repo_path)
 
     summary = {
@@ -54,6 +57,13 @@ def process_batch(
         "main": None,
         "ci_runs": 0,
     }
+
+    if push_main:
+        if not upstream.has_origin(repo_path):
+            raise upstream.UpstreamError("no origin remote")
+        upstream.fetch(repo_path)
+        summary["pushed"] = False
+        summary["push_error"] = None
 
     entries = mergequeue.next_batch(db, repo, batch_size)
     if not entries:
@@ -133,9 +143,23 @@ def process_batch(
                 good_result = latest[key]
 
             final = cache[key]
-            if not update_branch(repo_path, branch, final, base):
-                summary["requeued"] = _requeue(db, good)
-                return summary
+            if push_main:
+                try:
+                    upstream.push_main(repo_path, final, branch)
+                except upstream.UpstreamError as exc:
+                    summary["requeued"] = _requeue(db, good)
+                    summary["pushed"] = False
+                    summary["push_error"] = str(exc)
+                    return summary
+                if not update_branch(repo_path, branch, final, base):
+                    try:
+                        upstream.fetch(repo_path)
+                    except upstream.UpstreamError:
+                        pass
+            else:
+                if not update_branch(repo_path, branch, final, base):
+                    summary["requeued"] = _requeue(db, good)
+                    return summary
 
             flaky_ids = {entry.id for entry in result.flaky}
             for entry in good:
@@ -151,6 +175,9 @@ def process_batch(
                 if entry.id in flaky_ids:
                     summary["flaky"].append(entry.id)
             summary["main"] = final
+            if push_main:
+                summary["pushed"] = True
+                summary["push_error"] = None
 
         return summary
     except Exception:
