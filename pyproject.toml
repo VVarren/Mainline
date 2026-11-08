@@ -10,13 +10,18 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "agentcommit contributors" }]
-dependencies = []
+dependencies = [
+    "fastapi>=0.162.2",
+]
 
 [project.optional-dependencies]
 dev = ["pytest"]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+    "httpx>=0.28.1",
+    "pytest",
+]
 
 [project.scripts]
 agentcommit = "agentcommit.cli:main"
