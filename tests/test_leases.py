@@ -309,3 +309,11 @@ def test_invalid(db, kw):
 def test_ttl_bounds_ok(db):
     take(db, "a.py", ttl_seconds=1)
     take(db, "b.py", ttl_seconds=3600)
+
+
+def test_read_clashes_with_overlapping_write_of_other(db):
+    take(db, "src/billing", mode="write", holder=A)
+    with pytest.raises(LeaseConflict):
+        take(db, "src", mode="read", holder=B)
+    with pytest.raises(LeaseConflict):
+        take(db, "src/billing/pay.py", mode="read", holder=B)
