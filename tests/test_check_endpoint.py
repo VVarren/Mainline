@@ -89,7 +89,7 @@ def test_empty_result(env):
 
 
 def test_own_leases_excluded(env):
-    lease(env, "src/billing", holder=A)
+    lease(env, "src/billing", holder=A, mode="read")
     other = lease(env, "src/billing/pay.py", holder=C, mode="read")
     d = check(env["open"], paths=["src/billing"], holder=A).json()
     assert [l["id"] for l in d["leases"]] == [other.id]
