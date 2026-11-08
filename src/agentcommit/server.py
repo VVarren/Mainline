@@ -61,6 +61,12 @@ class LeaseRenew(BaseModel):
     ttl_seconds: int | None = None
 
 
+class CheckRequest(BaseModel):
+    paths: list[str]
+    holder: str | None = None
+    branch: str | None = None
+
+
 def _op_paths(ops) -> list[str]:
     paths: list[str] = []
     for op in ops:
@@ -606,5 +612,46 @@ def create_app(
         if not leases.release(db_path, lease_id, resolved):
             raise HTTPException(status_code=404, detail="unknown lease")
         return Response(status_code=204)
+
+    @app.post("/repos/{repo}/check")
+    def check_paths(repo: str, body: CheckRequest, http_request: Request) -> dict:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
+        repo_path = repo_path_for(repo)
+        require_action(token, "read")
+
+        if not body.paths:
+            raise HTTPException(status_code=400, detail="paths must not be empty")
+        paths = [valid_lease_path(path) for path in body.paths]
+        for path in paths:
+            require_path(token, path)
+
+        holder = body.holder
+        if token is not None and token.session_id:
+            if holder is not None and holder != token.session_id:
+                raise HTTPException(
+                    status_code=403,
+                    detail="token is bound to a different session",
+                )
+            holder = token.session_id
+
+        found = [
+            lease
+            for lease in leases.active(db_path, repo)
+            if lease.holder != holder
+            and any(leases.overlaps(lease.path, path) for path in paths)
+        ]
+
+        try:
+            branches = predict.overlapping_branches(
+                repo_path, paths, exclude_branch=body.branch
+            )
+        except ValueError:
+            branches = []
+
+        return {
+            "leases": [_lease_json(lease) for lease in found],
+            "branches": branches,
+        }
 
     return app
