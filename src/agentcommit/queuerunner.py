@@ -61,7 +61,8 @@ def process_batch(
 
     summary["processed"] = len(entries)
 
-    cache: dict[tuple, str] = {}
+    cache: dict[tuple, str | None] = {}
+    build_conflicts: dict[tuple, list[str]] = {}
     latest: dict[tuple, object] = {}
     fail_log: dict[str, str] = {}
     runs = 0
@@ -73,9 +74,20 @@ def process_batch(
             candidate = build_candidate(
                 repo_path, base, [(entry.id, entry.sha) for entry in subset]
             )
-            cache[key] = candidate.sha
-        sha = cache[key]
-        result = ci.run(repo_path, sha, changes=key)
+            if candidate.conflicts or set(candidate.included) != set(key):
+                cache[key] = None
+                build_conflicts[key] = sorted(
+                    {path for paths in candidate.conflicts.values() for path in paths}
+                )
+            else:
+                cache[key] = candidate.sha
+        if cache[key] is None:
+            paths = build_conflicts.get(key) or []
+            log = "merge conflict: " + ", ".join(paths) if paths else "merge conflict"
+            if subset:
+                fail_log[subset[-1].id] = log
+            return False
+        result = ci.run(repo_path, cache[key], changes=key)
         runs += 1
         latest[key] = result
         if not result.passed and subset:
