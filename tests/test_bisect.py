@@ -3,7 +3,7 @@ import pytest
 from agentcommit.bisect import BisectResult, find_bad
 
 
-def tester(bad=(), flaky_once=(), calls=None):
+def fake_ci(bad=(), flaky_once=(), calls=None):
     """CI that fails when a bad item is present; flaky items fail only on their first test alone."""
     seen = {}
 
