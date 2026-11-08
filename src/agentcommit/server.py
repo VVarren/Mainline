@@ -5,11 +5,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
-from . import gitread, gitwrite, idempotency, provenance
+from . import gitread, gitwrite, idempotency, provenance, scopes, tokens
 from . import upstream as upstream_sync
 from .gitwrite import OpError
 from .upstream import UpstreamError
@@ -69,12 +69,52 @@ def create_app(
     author_name: str = "agentcommit",
     author_email: str = "agentcommit@localhost",
     upstream: bool = False,
+    require_auth: bool = False,
 ) -> FastAPI:
     """Create the commit API app rooted at ``repos_root``."""
     repos_root = Path(repos_root)
     db_path = Path(db_path)
 
-    app = FastAPI()
+    def authenticate(http_request: Request) -> None:
+        if not require_auth:
+            http_request.state.token = None
+            return
+        header = http_request.headers.get("authorization")
+        token = None
+        if header:
+            scheme, _, value = header.partition(" ")
+            if scheme.lower() == "bearer" and value:
+                try:
+                    token = tokens.verify_token(db_path, value)
+                except tokens.TokenError:
+                    token = None
+        if token is None:
+            raise HTTPException(
+                status_code=401,
+                detail="invalid or expired token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        http_request.state.token = token
+
+    def require_repo_scope(token, repo: str) -> None:
+        if token is not None and not scopes.repo_allowed(token, repo):
+            raise HTTPException(
+                status_code=403, detail=f"token does not allow repo {repo}"
+            )
+
+    def require_action(token, action: str) -> None:
+        if token is not None and not scopes.action_allowed(token, action):
+            raise HTTPException(
+                status_code=403, detail=f"token does not allow action {action}"
+            )
+
+    def require_path(token, path: str) -> None:
+        if token is not None and not scopes.path_allowed(token, path):
+            raise HTTPException(
+                status_code=403, detail=f"token does not allow path {path}"
+            )
+
+    app = FastAPI(dependencies=[Depends(authenticate)])
 
     def repo_path_for(repo: str) -> Path:
         if _REPO_NAME.fullmatch(repo) is None:
@@ -162,7 +202,39 @@ def create_app(
     def create_change(
         repo: str, request: ChangeRequest, http_request: Request
     ) -> JSONResponse:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
         repo_path = repo_path_for(repo)
+
+        if token is not None:
+            require_action(token, "commit")
+            branch = request.branch
+            if not branch.startswith("agent/") or len(branch) <= len("agent/"):
+                raise HTTPException(
+                    status_code=403, detail="only branches under agent/ are allowed"
+                )
+            if not scopes.branch_allowed(token, branch):
+                raise HTTPException(
+                    status_code=403, detail=f"token does not allow branch {branch}"
+                )
+            for op in request.ops:
+                if not isinstance(op, dict):
+                    continue
+                for field in ("write", "delete"):
+                    value = op.get(field)
+                    if isinstance(value, str) and not scopes.path_allowed(token, value):
+                        raise HTTPException(
+                            status_code=403,
+                            detail=f"token does not allow path {value}",
+                        )
+            if (
+                token.session_id is not None
+                and token.session_id != request.provenance.session_id
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="token is bound to a different session",
+                )
 
         key = http_request.headers.get("idempotency-key")
         if key is not None and (key == "" or len(key) > 200):
@@ -203,10 +275,15 @@ def create_app(
     @app.get("/repos/{repo}/tree")
     def read_tree(
         repo: str,
+        http_request: Request,
         rev: str = Query("main"),
         path: str = Query(""),
     ) -> dict:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
         repo_path = repo_path_for(repo)
+        require_action(token, "read")
+        require_path(token, path)
         try:
             sha = gitread.resolve(repo_path, rev)
             entries = gitread.list_tree(repo_path, sha, path)
@@ -217,10 +294,15 @@ def create_app(
     @app.get("/repos/{repo}/file")
     def read_file_endpoint(
         repo: str,
+        http_request: Request,
         path: str = Query(...),
         rev: str = Query("main"),
     ) -> Response:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
         repo_path = repo_path_for(repo)
+        require_action(token, "read")
+        require_path(token, path)
         try:
             sha = gitread.resolve(repo_path, rev)
             data = gitread.read_file(repo_path, sha, path)
@@ -235,10 +317,18 @@ def create_app(
     @app.get("/repos/{repo}/diff")
     def diff_endpoint(
         repo: str,
+        http_request: Request,
         a: str = Query(...),
         b: str = Query(...),
     ) -> PlainTextResponse:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
         repo_path = repo_path_for(repo)
+        require_action(token, "read")
+        if token is not None and not scopes.has_full_path_access(token):
+            raise HTTPException(
+                status_code=403, detail="token does not allow full diff access"
+            )
         try:
             text = gitread.diff(repo_path, a, b)
         except gitread.GitReadError as exc:
@@ -246,8 +336,11 @@ def create_app(
         return PlainTextResponse(text)
 
     @app.get("/repos/{repo}/refs/{branch:path}")
-    def read_ref(repo: str, branch: str) -> dict:
+    def read_ref(repo: str, branch: str, http_request: Request) -> dict:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
         repo_path = repo_path_for(repo)
+        require_action(token, "read")
         try:
             gitwrite.validate_branch(repo_path, branch)
         except OpError as exc:
