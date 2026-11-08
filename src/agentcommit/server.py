@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
-from . import gitread, gitwrite, idempotency, leases, predict, provenance, scopes, tokens
+from . import gitread, gitwrite, idempotency, leases, mergequeue, predict, provenance, scopes, tokens
 from . import audit as audit_log
 from . import upstream as upstream_sync
 from .gitwrite import OpError
@@ -65,6 +65,27 @@ class CheckRequest(BaseModel):
     paths: list[str]
     holder: str | None = None
     branch: str | None = None
+
+
+class QueueEnqueue(BaseModel):
+    branch: str
+    session_id: str | None = None
+
+
+def _queue_json(entry) -> dict:
+    return {
+        "id": entry.id,
+        "repo": entry.repo,
+        "branch": entry.branch,
+        "sha": entry.sha,
+        "session_id": entry.session_id,
+        "status": entry.status,
+        "flaky": entry.flaky,
+        "log": entry.log,
+        "merged_sha": entry.merged_sha,
+        "created_at": entry.created_at.isoformat(),
+        "updated_at": entry.updated_at.isoformat(),
+    }
 
 
 def _op_paths(ops) -> list[str]:
@@ -653,5 +674,109 @@ def create_app(
             "leases": [_lease_json(lease) for lease in found],
             "branches": branches,
         }
+
+    @app.post("/repos/{repo}/queue")
+    def enqueue_branch(repo: str, body: QueueEnqueue, http_request: Request):
+        token = http_request.state.token
+        require_repo_scope(token, repo)
+        repo_path = repo_path_for(repo)
+        require_action(token, "commit")
+
+        branch = body.branch
+        if not branch.startswith("agent/") or len(branch) <= len("agent/"):
+            raise HTTPException(
+                status_code=403, detail="only branches under agent/ are allowed"
+            )
+        if token is not None and not scopes.branch_allowed(token, branch):
+            raise HTTPException(
+                status_code=403, detail=f"token does not allow branch {branch}"
+            )
+        try:
+            gitwrite.validate_branch(repo_path, branch)
+        except OpError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        try:
+            sha = gitread.resolve(repo_path, f"refs/heads/{branch}")
+        except gitread.GitReadError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+        session_id = body.session_id
+        if token is not None and token.session_id:
+            if session_id is not None and session_id != token.session_id:
+                raise HTTPException(
+                    status_code=403,
+                    detail="token is bound to a different session",
+                )
+            session_id = token.session_id
+
+        for existing in mergequeue.list_entries(db_path, repo):
+            if existing.branch == branch and existing.status in ("queued", "testing"):
+                raise HTTPException(
+                    status_code=409, detail="branch is already queued"
+                )
+
+        try:
+            entry = mergequeue.enqueue(
+                db_path,
+                repo=repo,
+                branch=branch,
+                sha=sha,
+                session_id=session_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return JSONResponse(content=_queue_json(entry), status_code=201)
+
+    @app.get("/repos/{repo}/queue")
+    def list_queue(
+        repo: str,
+        http_request: Request,
+        status: str | None = Query(None),
+    ) -> dict:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
+        repo_path_for(repo)
+        require_action(token, "read")
+
+        try:
+            entries = mergequeue.list_entries(db_path, repo, status)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"entries": [_queue_json(entry) for entry in entries]}
+
+    @app.get("/repos/{repo}/queue/{entry_id}")
+    def get_queue_entry(repo: str, entry_id: str, http_request: Request) -> dict:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
+        repo_path_for(repo)
+        require_action(token, "read")
+
+        entry = mergequeue.get(db_path, entry_id)
+        if entry is None or entry.repo != repo:
+            raise HTTPException(status_code=404, detail="unknown queue entry")
+        return _queue_json(entry)
+
+    @app.delete("/repos/{repo}/queue/{entry_id}")
+    def delete_queue_entry(repo: str, entry_id: str, http_request: Request) -> Response:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
+        repo_path_for(repo)
+
+        entry = mergequeue.get(db_path, entry_id)
+        if entry is None or entry.repo != repo:
+            raise HTTPException(status_code=404, detail="unknown queue entry")
+
+        require_action(token, "commit")
+        if token is not None and not scopes.branch_allowed(token, entry.branch):
+            raise HTTPException(
+                status_code=403,
+                detail=f"token does not allow branch {entry.branch}",
+            )
+        if not mergequeue.remove(db_path, entry_id):
+            raise HTTPException(
+                status_code=409, detail="entry is not queued"
+            )
+        return Response(status_code=204)
 
     return app
