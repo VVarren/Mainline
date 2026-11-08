@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 from urllib.parse import parse_qs, quote
 
@@ -27,6 +28,8 @@ from .upstream import UpstreamError
 
 _REPO_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _FORBIDDEN_AUTHOR = set("<>\n\r")
+_SHA40 = re.compile(r"[0-9a-f]{40}")
+_IMMUTABLE = "public, max-age=31536000, immutable"
 
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
@@ -1263,5 +1266,113 @@ def create_app(
             detail["transcripts"] = collect_transcripts(item)
 
         return detail
+
+    def require_object_access(token, repo: str) -> Path:
+        require_repo_scope(token, repo)
+        repo_path = repo_path_for(repo)
+        require_action(token, "read")
+        if token is not None and not scopes.has_full_path_access(token):
+            raise HTTPException(
+                status_code=403,
+                detail="token does not allow full path access",
+            )
+        return repo_path
+
+    def classify_object(repo_path: Path, sha: str) -> str:
+        proc = subprocess.run(
+            ["git", "-C", str(repo_path), "cat-file", "-t", sha],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        if proc.returncode != 0:
+            raise HTTPException(status_code=404, detail="object not found")
+        return proc.stdout.strip()
+
+    @app.get("/repos/{repo}/commits/{rev:path}")
+    def get_commit_object(repo: str, rev: str, http_request: Request) -> dict:
+        token = http_request.state.token
+        repo_path = require_object_access(token, repo)
+        try:
+            sha = gitread.resolve(repo_path, rev)
+        except gitread.BadRequest as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except gitread.NotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+        proc = subprocess.run(
+            ["git", "-C", str(repo_path), "rev-parse", f"{sha}^{{tree}}"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        tree = proc.stdout.strip()
+        if proc.returncode != 0 or not tree:
+            raise HTTPException(status_code=404, detail="tree not found")
+        return {"sha": sha, "tree": tree}
+
+    @app.get("/repos/{repo}/trees/{sha}")
+    def get_tree_object(repo: str, sha: str, http_request: Request) -> Response:
+        token = http_request.state.token
+        repo_path = require_object_access(token, repo)
+        if _SHA40.fullmatch(sha) is None:
+            raise HTTPException(status_code=400, detail="invalid object sha")
+        if classify_object(repo_path, sha) != "tree":
+            raise HTTPException(status_code=404, detail="object is not a tree")
+
+        listing = subprocess.run(
+            ["git", "-C", str(repo_path), "ls-tree", "-l", "-z", sha],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        if listing.returncode != 0:
+            raise HTTPException(status_code=404, detail="tree not found")
+
+        entries = []
+        for record in listing.stdout.split("\0"):
+            if not record:
+                continue
+            meta, _, name = record.partition("\t")
+            fields = meta.split()
+            if len(fields) < 4:
+                continue
+            mode, kind, object_sha, size = fields[:4]
+            if kind not in ("blob", "tree", "commit"):
+                continue
+            entries.append(
+                {
+                    "name": name,
+                    "mode": mode,
+                    "type": kind,
+                    "sha": object_sha,
+                    "size": int(size) if kind == "blob" else None,
+                }
+            )
+        return JSONResponse(
+            content={"sha": sha, "entries": entries},
+            headers={"Cache-Control": _IMMUTABLE},
+        )
+
+    @app.get("/repos/{repo}/blobs/{sha}")
+    def get_blob_object(repo: str, sha: str, http_request: Request) -> Response:
+        token = http_request.state.token
+        repo_path = require_object_access(token, repo)
+        if _SHA40.fullmatch(sha) is None:
+            raise HTTPException(status_code=400, detail="invalid object sha")
+        if classify_object(repo_path, sha) != "blob":
+            raise HTTPException(status_code=404, detail="object is not a blob")
+
+        proc = subprocess.run(
+            ["git", "-C", str(repo_path), "cat-file", "blob", sha],
+            capture_output=True,
+        )
+        if proc.returncode != 0:
+            raise HTTPException(status_code=404, detail="object not found")
+        return Response(
+            content=proc.stdout,
+            media_type="application/octet-stream",
+            headers={"Cache-Control": _IMMUTABLE},
+        )
 
     return app
