@@ -251,23 +251,29 @@ def renew(
     if conn is None:
         raise LeaseError("unknown lease")
     try:
+        conn.execute("BEGIN IMMEDIATE")
         try:
-            row = conn.execute(
-                "SELECT * FROM leases WHERE id = ?", (lease_id,)
-            ).fetchone()
-        except sqlite3.OperationalError:
-            raise LeaseError("unknown lease") from None
-        if row is None:
-            raise LeaseError("unknown lease")
-        lease = _row_to_lease(row)
-        if lease.holder != holder or not _is_active(lease, now):
-            raise LeaseError("lease is not active or not owned by holder")
-        expires_at = now + timedelta(seconds=ttl_seconds)
-        conn.execute(
-            "UPDATE leases SET expires_at = ? WHERE id = ?",
-            (expires_at.isoformat(), lease_id),
-        )
-        return replace(lease, expires_at=expires_at)
+            try:
+                row = conn.execute(
+                    "SELECT * FROM leases WHERE id = ?", (lease_id,)
+                ).fetchone()
+            except sqlite3.OperationalError:
+                raise LeaseError("unknown lease") from None
+            if row is None:
+                raise LeaseError("unknown lease")
+            lease = _row_to_lease(row)
+            if lease.holder != holder or not _is_active(lease, now):
+                raise LeaseError("lease is not active or not owned by holder")
+            expires_at = now + timedelta(seconds=ttl_seconds)
+            conn.execute(
+                "UPDATE leases SET expires_at = ? WHERE id = ?",
+                (expires_at.isoformat(), lease_id),
+            )
+            conn.execute("COMMIT")
+            return replace(lease, expires_at=expires_at)
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
     finally:
         conn.close()
 
