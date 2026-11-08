@@ -103,3 +103,13 @@ def test_parameterized(db):
 def test_no_update_or_delete_api():
     public = [n for n in dir(audit) if not n.startswith("_")]
     assert not any(n.startswith(("delete", "update", "clear", "purge")) for n in public)
+
+
+def test_existing_db_without_audit_table(db):
+    import sqlite3
+    db.parent.mkdir(parents=True)
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE tokens (id TEXT)")
+    conn.commit()
+    conn.close()
+    assert recent(db) == []
