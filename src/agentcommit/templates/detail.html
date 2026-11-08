@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a href="/review/{{ repo }}">Back to inbox</a></p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<h1>{{ item.branch }}</h1>
+<p class="muted">{{ item.sha }}</p>
+<p>Risk: <strong>{{ item.score }}</strong> &mdash; files: {{ item.file_count }},
+   +{{ item.lines_added }}/-{{ item.lines_removed }}, queue: {{ item.queue_status or "-" }}</p>
+{% if item.reasons %}
+<ul>
+  {% for reason in item.reasons %}<li>{{ reason }}</li>{% endfor %}
+</ul>
+{% endif %}
+
+<h2>Approvals: {{ approvals|length }}/{{ item.required_approvals }}</h2>
+<ul>
+  {% for name in approvals %}<li>{{ name }}</li>{% endfor %}
+</ul>
+<form method="post" action="/review/{{ repo }}/{{ item.branch }}/approve">
+  {% if show_reviewer %}<label>Reviewer <input type="text" name="reviewer"></label>{% endif %}
+  <button type="submit">Approve</button>
+</form>
+
+<h2>Summary</h2>
+{% if llm %}
+  <p>{{ llm.summary }}</p>
+  {% if llm.mismatches %}
+  <ul>
+    {% for mismatch in llm.mismatches %}<li>{{ mismatch }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+{% else %}
+  <p class="muted">No summary yet.</p>
+{% endif %}
+<form method="post" action="/review/{{ repo }}/{{ item.branch }}/summarize">
+  <button type="submit" name="refresh" value="1">Summarize</button>
+</form>
+
+<h2>Commits</h2>
+{% for commit in commits %}
+  <article>
+    <h3>{{ commit.subject }}</h3>
+    <p class="muted">{{ commit.sha }}</p>
+    {% if commit.body %}<pre>{{ commit.body }}</pre>{% endif %}
+  </article>
+{% endfor %}
+
+<h2>Files</h2>
+<ul>
+  {% for file in files %}
+  <li>{{ file.path }} (+{{ file.added }}/-{{ file.removed }}){% if file.binary %} binary{% endif %}</li>
+  {% endfor %}
+</ul>
+
+<h2>Diff</h2>
+<pre>{{ diff }}</pre>
+
+{% if transcripts is not none %}
+<h2>Transcripts</h2>
+{% for session_id, text in transcripts.items() %}
+  <h3>{{ session_id }}</h3>
+  <pre>{{ text }}</pre>
+{% endfor %}
+{% endif %}
+{% endblock %}

@@ -4,9 +4,17 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from urllib.parse import parse_qs, quote
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+)
+from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from . import gitread, gitwrite, idempotency, leases, llmreview, mergequeue, predict, provenance, review, risk, scopes, store, tokens
@@ -19,6 +27,8 @@ from .upstream import UpstreamError
 
 _REPO_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _FORBIDDEN_AUTHOR = set("<>\n\r")
+
+templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
 class Author(BaseModel):
@@ -159,6 +169,16 @@ def create_app(
     db_path = Path(db_path)
 
     def authenticate(http_request: Request) -> None:
+        if http_request.url.path.startswith("/review"):
+            token = None
+            cookie = http_request.cookies.get("agentcommit_token")
+            if cookie:
+                try:
+                    token = tokens.verify_token(db_path, cookie)
+                except tokens.TokenError:
+                    token = None
+            http_request.state.token = token
+            return
         if not require_auth:
             http_request.state.token = None
             return
@@ -323,6 +343,135 @@ def create_app(
             "summary": llm.summary if llm is not None else None,
         }
         return summary, llm
+
+    def page_redirect_if_needed(http_request: Request):
+        if require_auth and getattr(http_request.state, "token", None) is None:
+            return RedirectResponse(
+                f"/review/login?next={quote(http_request.url.path)}",
+                status_code=303,
+            )
+        return None
+
+    def page_error(http_request: Request, status: int, message: str) -> HTMLResponse:
+        return templates.TemplateResponse(
+            http_request,
+            "error.html",
+            {"status": status, "message": message},
+            status_code=status,
+        )
+
+    def origin_ok(http_request: Request) -> bool:
+        expected = f"{http_request.url.scheme}://{http_request.url.netloc}"
+        return http_request.headers.get("origin") == expected
+
+    async def form_values(http_request: Request) -> dict[str, str]:
+        raw = await http_request.body()
+        try:
+            parsed = parse_qs(raw.decode("utf-8"), keep_blank_values=True)
+        except UnicodeDecodeError:
+            return {}
+        return {key: values[0] for key, values in parsed.items() if values}
+
+    def approve_item(repo_path: Path, repo: str, item, reviewer_name: str) -> dict:
+        try:
+            policy_mod.approve(
+                db_path,
+                repo=repo,
+                branch=item.branch,
+                sha=item.sha,
+                reviewer=reviewer_name,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        approved = policy_mod.approvals(db_path, repo, item.branch, item.sha)
+        required = policy_mod.required_approvals(
+            [f.path for f in item.files], effective_policy
+        )
+
+        queued_entry = None
+        for entry in mergequeue.list_entries(db_path, repo):
+            if entry.branch == item.branch and entry.status in ("queued", "testing"):
+                queued_entry = entry
+                break
+
+        if len(approved) >= required and queued_entry is None:
+            session_id = None
+            for commit in item.commits:
+                if commit.session_ids:
+                    session_id = commit.session_ids[0]
+                    break
+            try:
+                queued_entry = mergequeue.enqueue(
+                    db_path,
+                    repo=repo,
+                    branch=item.branch,
+                    sha=item.sha,
+                    session_id=session_id,
+                )
+            except ValueError:
+                for entry in mergequeue.list_entries(db_path, repo):
+                    if (
+                        entry.branch == item.branch
+                        and entry.status in ("queued", "testing")
+                    ):
+                        queued_entry = entry
+                        break
+
+        return {
+            "branch": item.branch,
+            "sha": item.sha,
+            "approvals": approved,
+            "required_approvals": required,
+            "queued": queued_entry is not None,
+            "queue_entry_id": queued_entry.id if queued_entry is not None else None,
+        }
+
+    def summarize_item(repo_path: Path, repo: str, item, refresh: bool) -> dict:
+        if reviewer is None:
+            raise HTTPException(status_code=503, detail="no reviewer configured")
+        description = "\n\n".join(
+            f"{commit.subject}\n\n{commit.body}" for commit in item.commits
+        )
+        try:
+            result = llmreview.review_and_cache(
+                db_path,
+                reviewer,
+                repo=repo,
+                branch=item.branch,
+                sha=item.sha,
+                description=description,
+                diff=review.diff(repo_path, item),
+                refresh=refresh,
+            )
+        except llmreview.LLMReviewError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {
+            "summary": result.summary,
+            "mismatches": result.mismatches,
+            "model": result.model,
+        }
+
+    def collect_transcripts(item) -> dict[str, str]:
+        transcripts: dict[str, str] = {}
+        if not Path(db_path).exists():
+            return transcripts
+        conn = store.open_store(db_path)
+        try:
+            seen: set[str] = set()
+            for commit in item.commits:
+                for session_id in commit.session_ids:
+                    if session_id in seen:
+                        continue
+                    seen.add(session_id)
+                    text = store.get_session(conn, session_id)
+                    if text is not None:
+                        transcripts[session_id] = "\n".join(
+                            text.splitlines()[-200:]
+                        )
+        finally:
+            conn.close()
+        return transcripts
 
     def _run_change(
         repo_path: Path, repo: str, request: ChangeRequest
@@ -835,6 +984,179 @@ def create_app(
             )
         return Response(status_code=204)
 
+    @app.get("/review/login")
+    def review_login_page(
+        http_request: Request, next: str | None = Query(None)
+    ) -> HTMLResponse:
+        return templates.TemplateResponse(
+            http_request,
+            "login.html",
+            {"next_url": next or "/review/"},
+        )
+
+    @app.post("/review/login")
+    async def review_login(http_request: Request) -> Response:
+        values = await form_values(http_request)
+        token_string = values.get("token", "")
+        try:
+            tokens.verify_token(db_path, token_string)
+        except tokens.TokenError:
+            return page_error(http_request, 401, "invalid or expired token")
+
+        target = values.get("next", "")
+        if not target.startswith("/review/"):
+            target = "/review/"
+        response = RedirectResponse(target, status_code=303)
+        response.set_cookie(
+            "agentcommit_token",
+            token_string,
+            path="/review",
+            httponly=True,
+            samesite="strict",
+            secure=http_request.url.scheme == "https",
+        )
+        return response
+
+    @app.post("/review/logout")
+    def review_logout(http_request: Request) -> Response:
+        if not origin_ok(http_request):
+            return page_error(http_request, 403, "invalid origin")
+        response = RedirectResponse("/review/login", status_code=303)
+        response.delete_cookie("agentcommit_token", path="/review")
+        return response
+
+    @app.get("/review/{repo}")
+    def review_inbox(repo: str, http_request: Request) -> Response:
+        redirect = page_redirect_if_needed(http_request)
+        if redirect is not None:
+            return redirect
+        token = http_request.state.token
+        try:
+            require_repo_scope(token, repo)
+            repo_path = repo_path_for(repo)
+            require_action(token, "read")
+
+            rows = []
+            for item in review.list_items(repo_path, db_path, repo):
+                summary, _ = review_summary(repo_path, repo, item)
+                rows.append(summary)
+            rows.sort(key=lambda row: (-row["score"], row["branch"]))
+        except HTTPException as exc:
+            return page_error(http_request, exc.status_code, str(exc.detail))
+
+        return templates.TemplateResponse(
+            http_request,
+            "inbox.html",
+            {"repo": repo, "items": rows},
+        )
+
+    @app.post("/review/{repo}/{branch:path}/approve")
+    async def review_approve_form(
+        repo: str, branch: str, http_request: Request
+    ) -> Response:
+        if not origin_ok(http_request):
+            return page_error(http_request, 403, "invalid origin")
+        redirect = page_redirect_if_needed(http_request)
+        if redirect is not None:
+            return redirect
+        token = http_request.state.token
+        values = await form_values(http_request)
+
+        try:
+            require_repo_scope(token, repo)
+            repo_path = repo_path_for(repo)
+            require_action(token, "review")
+            item = review.get_item(repo_path, db_path, repo, branch)
+            if item is None:
+                raise HTTPException(status_code=404, detail="nothing to review")
+
+            if token is not None:
+                reviewer_name = token.label if token.label else token.id
+            else:
+                reviewer_name = values.get("reviewer", "")
+                if not reviewer_name:
+                    raise HTTPException(
+                        status_code=400, detail="reviewer is required"
+                    )
+            approve_item(repo_path, repo, item, reviewer_name)
+        except HTTPException as exc:
+            return page_error(http_request, exc.status_code, str(exc.detail))
+
+        return RedirectResponse(f"/review/{repo}/{branch}", status_code=303)
+
+    @app.post("/review/{repo}/{branch:path}/summarize")
+    async def review_summarize_form(
+        repo: str, branch: str, http_request: Request
+    ) -> Response:
+        if not origin_ok(http_request):
+            return page_error(http_request, 403, "invalid origin")
+        redirect = page_redirect_if_needed(http_request)
+        if redirect is not None:
+            return redirect
+        token = http_request.state.token
+        values = await form_values(http_request)
+
+        try:
+            require_repo_scope(token, repo)
+            repo_path = repo_path_for(repo)
+            require_action(token, "review")
+            item = review.get_item(repo_path, db_path, repo, branch)
+            if item is None:
+                raise HTTPException(status_code=404, detail="nothing to review")
+            refresh = values.get("refresh") == "1"
+            summarize_item(repo_path, repo, item, refresh)
+        except HTTPException as exc:
+            if exc.status_code in (502, 503):
+                message = quote(str(exc.detail))
+                return RedirectResponse(
+                    f"/review/{repo}/{branch}?error={message}", status_code=303
+                )
+            return page_error(http_request, exc.status_code, str(exc.detail))
+
+        return RedirectResponse(f"/review/{repo}/{branch}", status_code=303)
+
+    @app.get("/review/{repo}/{branch:path}")
+    def review_detail_page(
+        repo: str, branch: str, http_request: Request
+    ) -> Response:
+        redirect = page_redirect_if_needed(http_request)
+        if redirect is not None:
+            return redirect
+        token = http_request.state.token
+        error = http_request.query_params.get("error")
+
+        try:
+            require_repo_scope(token, repo)
+            repo_path = repo_path_for(repo)
+            require_action(token, "read")
+            item = review.get_item(repo_path, db_path, repo, branch)
+            if item is None:
+                raise HTTPException(status_code=404, detail="nothing to review")
+        except HTTPException as exc:
+            return page_error(http_request, exc.status_code, str(exc.detail))
+
+        summary, llm = review_summary(repo_path, repo, item)
+        transcripts = None
+        if token is None or scopes.action_allowed(token, "review"):
+            transcripts = collect_transcripts(item)
+
+        return templates.TemplateResponse(
+            http_request,
+            "detail.html",
+            {
+                "repo": repo,
+                "item": summary,
+                "llm": llm,
+                "commits": item.commits,
+                "files": item.files,
+                "diff": review.diff(repo_path, item),
+                "transcripts": transcripts,
+                "approvals": summary["approvals"],
+                "show_reviewer": token is None,
+                "error": error,
+            },
+        )
+
     @app.get("/repos/{repo}/reviews")
     def list_reviews(repo: str, http_request: Request) -> dict:
         token = http_request.state.token
@@ -872,59 +1194,7 @@ def create_app(
             if not reviewer_name:
                 raise HTTPException(status_code=400, detail="reviewer is required")
 
-        try:
-            policy_mod.approve(
-                db_path,
-                repo=repo,
-                branch=item.branch,
-                sha=item.sha,
-                reviewer=reviewer_name,
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-        approved = policy_mod.approvals(db_path, repo, item.branch, item.sha)
-        required = policy_mod.required_approvals(
-            [f.path for f in item.files], effective_policy
-        )
-
-        queued_entry = None
-        for entry in mergequeue.list_entries(db_path, repo):
-            if entry.branch == item.branch and entry.status in ("queued", "testing"):
-                queued_entry = entry
-                break
-
-        if len(approved) >= required and queued_entry is None:
-            session_id = None
-            for commit in item.commits:
-                if commit.session_ids:
-                    session_id = commit.session_ids[0]
-                    break
-            try:
-                queued_entry = mergequeue.enqueue(
-                    db_path,
-                    repo=repo,
-                    branch=item.branch,
-                    sha=item.sha,
-                    session_id=session_id,
-                )
-            except ValueError:
-                for entry in mergequeue.list_entries(db_path, repo):
-                    if (
-                        entry.branch == item.branch
-                        and entry.status in ("queued", "testing")
-                    ):
-                        queued_entry = entry
-                        break
-
-        return {
-            "branch": item.branch,
-            "sha": item.sha,
-            "approvals": approved,
-            "required_approvals": required,
-            "queued": queued_entry is not None,
-            "queue_entry_id": queued_entry.id if queued_entry is not None else None,
-        }
+        return approve_item(repo_path, repo, item, reviewer_name)
 
     @app.post("/repos/{repo}/reviews/{branch:path}/summarize")
     def summarize_review(
@@ -941,32 +1211,9 @@ def create_app(
         item = review.get_item(repo_path, db_path, repo, branch)
         if item is None:
             raise HTTPException(status_code=404, detail="nothing to review")
-        if reviewer is None:
-            raise HTTPException(status_code=503, detail="no reviewer configured")
 
-        description = "\n\n".join(
-            f"{commit.subject}\n\n{commit.body}" for commit in item.commits
-        )
         refresh = body.refresh if body is not None else False
-        try:
-            result = llmreview.review_and_cache(
-                db_path,
-                reviewer,
-                repo=repo,
-                branch=item.branch,
-                sha=item.sha,
-                description=description,
-                diff=review.diff(repo_path, item),
-                refresh=refresh,
-            )
-        except llmreview.LLMReviewError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-        return {
-            "summary": result.summary,
-            "mismatches": result.mismatches,
-            "model": result.model,
-        }
+        return summarize_item(repo_path, repo, item, refresh)
 
     @app.get("/repos/{repo}/reviews/{branch:path}")
     def review_detail(repo: str, branch: str, http_request: Request) -> dict:
@@ -1013,24 +1260,7 @@ def create_app(
         )
 
         if token is None or scopes.action_allowed(token, "review"):
-            transcripts: dict[str, str] = {}
-            if Path(db_path).exists():
-                conn = store.open_store(db_path)
-                try:
-                    seen: set[str] = set()
-                    for commit in item.commits:
-                        for session_id in commit.session_ids:
-                            if session_id in seen:
-                                continue
-                            seen.add(session_id)
-                            text = store.get_session(conn, session_id)
-                            if text is not None:
-                                transcripts[session_id] = "\n".join(
-                                    text.splitlines()[-200:]
-                                )
-                finally:
-                    conn.close()
-            detail["transcripts"] = transcripts
+            detail["transcripts"] = collect_transcripts(item)
 
         return detail
 

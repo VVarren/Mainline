@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Review inbox: {{ repo }}</h1>
+{% if items %}
+<table>
+  <thead>
+    <tr>
+      <th>Branch</th><th>Risk</th><th>Files / lines</th><th>Approvals</th>
+      <th></th><th>Queue</th><th>Summary</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for item in items %}
+    <tr>
+      <td><a href="/review/{{ repo }}/{{ item.branch }}">{{ item.branch }}</a></td>
+      <td>
+        <strong>{{ item.score }}</strong>
+        <ul>
+        {% for reason in item.reasons %}<li>{{ reason }}</li>{% endfor %}
+        </ul>
+      </td>
+      <td>{{ item.file_count }} files, +{{ item.lines_added }}/-{{ item.lines_removed }}</td>
+      <td>{{ item.approvals|length }}/{{ item.required_approvals }}</td>
+      <td>{% if item.auto_approvable %}<span class="badge">auto-approvable</span>{% endif %}</td>
+      <td>{{ item.queue_status or "-" }}</td>
+      <td>{{ item.summary or "-" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">Nothing to review.</p>
+{% endif %}
+{% endblock %}
