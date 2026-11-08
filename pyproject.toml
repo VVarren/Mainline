@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "agentcommit contributors" }]
 dependencies = [
+    "anthropic>=2.6.0",
     "fastapi>=0.162.2",
     "uvicorn>=0.54.0",
 ]
