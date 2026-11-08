@@ -9,8 +9,9 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
-from . import gitread, gitwrite, idempotency, leases, mergequeue, predict, provenance, scopes, tokens
+from . import gitread, gitwrite, idempotency, leases, llmreview, mergequeue, predict, provenance, review, risk, scopes, store, tokens
 from . import audit as audit_log
+from . import policy as policy_mod
 from . import upstream as upstream_sync
 from .gitwrite import OpError
 from .leases import LeaseConflict, LeaseError
@@ -70,6 +71,14 @@ class CheckRequest(BaseModel):
 class QueueEnqueue(BaseModel):
     branch: str
     session_id: str | None = None
+
+
+class ApproveRequest(BaseModel):
+    reviewer: str | None = None
+
+
+class SummarizeRequest(BaseModel):
+    refresh: bool = False
 
 
 def _queue_json(entry) -> dict:
@@ -141,6 +150,9 @@ def create_app(
     require_auth: bool = False,
     audit: bool = False,
     enforce_leases: bool = False,
+    reviewer=None,
+    policy=None,
+    risk_config=None,
 ) -> FastAPI:
     """Create the commit API app rooted at ``repos_root``."""
     repos_root = Path(repos_root)
@@ -267,6 +279,50 @@ def create_app(
         if not repo_path.is_dir():
             raise HTTPException(status_code=404, detail=f"unknown repository: {repo}")
         return repo_path
+
+    effective_policy = policy if policy is not None else policy_mod.Policy()
+    effective_risk = risk_config if risk_config is not None else risk.RiskConfig()
+
+    def review_summary(repo_path: Path, repo: str, item) -> tuple[dict, object]:
+        paths = [review_file.path for review_file in item.files]
+        tests = [value for commit in item.commits for value in commit.tests]
+        overlapping: list[str] = []
+        if paths:
+            try:
+                overlapping = [
+                    entry["branch"]
+                    for entry in predict.overlapping_branches(
+                        repo_path, paths, exclude_branch=item.branch
+                    )
+                ]
+            except ValueError:
+                overlapping = []
+        result = risk.score(
+            [(f.path, f.added, f.removed) for f in item.files],
+            tests_trailers=tests,
+            queue_status=item.queue_status,
+            overlapping_branches=overlapping,
+            config=effective_risk,
+        )
+        required = policy_mod.required_approvals(paths, effective_policy)
+        approved = policy_mod.approvals(db_path, repo, item.branch, item.sha)
+        auto = policy_mod.auto_approvable(paths, tests, effective_policy)
+        llm = llmreview.cached(db_path, repo=repo, branch=item.branch, sha=item.sha)
+        summary = {
+            "branch": item.branch,
+            "sha": item.sha,
+            "score": result.score,
+            "reasons": result.reasons,
+            "file_count": len(item.files),
+            "lines_added": item.lines_added,
+            "lines_removed": item.lines_removed,
+            "required_approvals": required,
+            "approvals": approved,
+            "auto_approvable": auto,
+            "queue_status": item.queue_status,
+            "summary": llm.summary if llm is not None else None,
+        }
+        return summary, llm
 
     def _run_change(
         repo_path: Path, repo: str, request: ChangeRequest
@@ -778,5 +834,204 @@ def create_app(
                 status_code=409, detail="entry is not queued"
             )
         return Response(status_code=204)
+
+    @app.get("/repos/{repo}/reviews")
+    def list_reviews(repo: str, http_request: Request) -> dict:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
+        repo_path = repo_path_for(repo)
+        require_action(token, "read")
+
+        rows = []
+        for item in review.list_items(repo_path, db_path, repo):
+            summary, _ = review_summary(repo_path, repo, item)
+            rows.append(summary)
+        rows.sort(key=lambda row: (-row["score"], row["branch"]))
+        return {"items": rows}
+
+    @app.post("/repos/{repo}/reviews/{branch:path}/approve")
+    def approve_review(
+        repo: str,
+        branch: str,
+        http_request: Request,
+        body: ApproveRequest | None = None,
+    ) -> dict:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
+        repo_path = repo_path_for(repo)
+        require_action(token, "review")
+
+        item = review.get_item(repo_path, db_path, repo, branch)
+        if item is None:
+            raise HTTPException(status_code=404, detail="nothing to review")
+
+        if token is not None:
+            reviewer_name = token.label if token.label else token.id
+        else:
+            reviewer_name = body.reviewer if body is not None else None
+            if not reviewer_name:
+                raise HTTPException(status_code=400, detail="reviewer is required")
+
+        try:
+            policy_mod.approve(
+                db_path,
+                repo=repo,
+                branch=item.branch,
+                sha=item.sha,
+                reviewer=reviewer_name,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        approved = policy_mod.approvals(db_path, repo, item.branch, item.sha)
+        required = policy_mod.required_approvals(
+            [f.path for f in item.files], effective_policy
+        )
+
+        queued_entry = None
+        for entry in mergequeue.list_entries(db_path, repo):
+            if entry.branch == item.branch and entry.status in ("queued", "testing"):
+                queued_entry = entry
+                break
+
+        if len(approved) >= required and queued_entry is None:
+            session_id = None
+            for commit in item.commits:
+                if commit.session_ids:
+                    session_id = commit.session_ids[0]
+                    break
+            try:
+                queued_entry = mergequeue.enqueue(
+                    db_path,
+                    repo=repo,
+                    branch=item.branch,
+                    sha=item.sha,
+                    session_id=session_id,
+                )
+            except ValueError:
+                for entry in mergequeue.list_entries(db_path, repo):
+                    if (
+                        entry.branch == item.branch
+                        and entry.status in ("queued", "testing")
+                    ):
+                        queued_entry = entry
+                        break
+
+        return {
+            "branch": item.branch,
+            "sha": item.sha,
+            "approvals": approved,
+            "required_approvals": required,
+            "queued": queued_entry is not None,
+            "queue_entry_id": queued_entry.id if queued_entry is not None else None,
+        }
+
+    @app.post("/repos/{repo}/reviews/{branch:path}/summarize")
+    def summarize_review(
+        repo: str,
+        branch: str,
+        http_request: Request,
+        body: SummarizeRequest | None = None,
+    ) -> dict:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
+        repo_path = repo_path_for(repo)
+        require_action(token, "review")
+
+        item = review.get_item(repo_path, db_path, repo, branch)
+        if item is None:
+            raise HTTPException(status_code=404, detail="nothing to review")
+        if reviewer is None:
+            raise HTTPException(status_code=503, detail="no reviewer configured")
+
+        description = "\n\n".join(
+            f"{commit.subject}\n\n{commit.body}" for commit in item.commits
+        )
+        refresh = body.refresh if body is not None else False
+        try:
+            result = llmreview.review_and_cache(
+                db_path,
+                reviewer,
+                repo=repo,
+                branch=item.branch,
+                sha=item.sha,
+                description=description,
+                diff=review.diff(repo_path, item),
+                refresh=refresh,
+            )
+        except llmreview.LLMReviewError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+        return {
+            "summary": result.summary,
+            "mismatches": result.mismatches,
+            "model": result.model,
+        }
+
+    @app.get("/repos/{repo}/reviews/{branch:path}")
+    def review_detail(repo: str, branch: str, http_request: Request) -> dict:
+        token = http_request.state.token
+        require_repo_scope(token, repo)
+        repo_path = repo_path_for(repo)
+        require_action(token, "read")
+
+        item = review.get_item(repo_path, db_path, repo, branch)
+        if item is None:
+            raise HTTPException(status_code=404, detail="nothing to review")
+
+        summary, llm = review_summary(repo_path, repo, item)
+        detail = dict(summary)
+        detail["commits"] = [
+            {
+                "sha": commit.sha,
+                "subject": commit.subject,
+                "body": commit.body,
+                "session_ids": commit.session_ids,
+                "models": commit.models,
+                "tests": commit.tests,
+            }
+            for commit in item.commits
+        ]
+        detail["files"] = [
+            {
+                "path": review_file.path,
+                "added": review_file.added,
+                "removed": review_file.removed,
+                "binary": review_file.binary,
+            }
+            for review_file in item.files
+        ]
+        detail["diff"] = review.diff(repo_path, item)
+        detail["llm"] = (
+            {
+                "summary": llm.summary,
+                "mismatches": llm.mismatches,
+                "model": llm.model,
+            }
+            if llm is not None
+            else None
+        )
+
+        if token is None or scopes.action_allowed(token, "review"):
+            transcripts: dict[str, str] = {}
+            if Path(db_path).exists():
+                conn = store.open_store(db_path)
+                try:
+                    seen: set[str] = set()
+                    for commit in item.commits:
+                        for session_id in commit.session_ids:
+                            if session_id in seen:
+                                continue
+                            seen.add(session_id)
+                            text = store.get_session(conn, session_id)
+                            if text is not None:
+                                transcripts[session_id] = "\n".join(
+                                    text.splitlines()[-200:]
+                                )
+                finally:
+                    conn.close()
+            detail["transcripts"] = transcripts
+
+        return detail
 
     return app
