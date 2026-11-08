@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+_REPO_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 
 _HOOKS = (
     ("PreToolUse", "agentcommit.hook_trailers"),
@@ -295,6 +299,111 @@ def _serve(
     return 0
 
 
+def _int_arg(value, name: str, minimum: int) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"invalid {name}: {value!r}") from None
+    if number < minimum:
+        raise ValueError(f"invalid {name}: {value!r}")
+    return number
+
+
+def _queue_repo(repos_root: str, repo: str) -> Path | None:
+    if _REPO_NAME.fullmatch(repo) is None:
+        _fail(f"invalid repository name: {repo!r}")
+        return None
+    path = Path(repos_root) / f"{repo}.git"
+    if not path.is_dir():
+        _fail(f"repository not found: {repo}")
+        return None
+    return path
+
+
+def _summary_line(summary: dict) -> str:
+    return (
+        f"processed={summary['processed']}"
+        f" merged={len(summary['merged'])}"
+        f" rejected={len(summary['rejected'])}"
+        f" flaky={len(summary['flaky'])}"
+        f" requeued={len(summary['requeued'])}"
+        f" ci_runs={summary['ci_runs']}"
+        f" main={summary['main'] or '-'}"
+    )
+
+
+def _queue_run(args) -> int:
+    from . import mergequeue
+    from .ci import CommandCI
+    from .queuerunner import process_batch
+
+    repo_path = _queue_repo(args.repos_root, args.repo)
+    if repo_path is None:
+        return 1
+    try:
+        batch_size = _int_arg(args.batch_size, "--batch-size", 1)
+        interval = _int_arg(args.interval, "--interval", 1)
+        ci_timeout = _int_arg(args.ci_timeout, "--ci-timeout", 1)
+        ci = CommandCI(args.ci_command, timeout=ci_timeout)
+    except ValueError as exc:
+        return _fail(str(exc))
+
+    requeued = mergequeue.requeue_testing(args.db, args.repo)
+    if requeued > 0:
+        print(f"requeued {requeued} stuck entries", file=sys.stderr)
+
+    if not args.loop:
+        summary = process_batch(
+            repo_path,
+            args.db,
+            args.repo,
+            ci,
+            batch_size=batch_size,
+        )
+        print(_summary_line(summary))
+        return 0
+
+    while True:
+        try:
+            summary = process_batch(
+                repo_path,
+                args.db,
+                args.repo,
+                ci,
+                batch_size=batch_size,
+            )
+            if summary["processed"] > 0:
+                print(_summary_line(summary))
+            else:
+                time.sleep(interval)
+        except KeyboardInterrupt:
+            return 0
+
+
+def _queue_rollback(args) -> int:
+    from .ci import CommandCI
+    from .rollback import rollback
+
+    repo_path = _queue_repo(args.repos_root, args.repo)
+    if repo_path is None:
+        return 1
+    try:
+        ci_timeout = _int_arg(args.ci_timeout, "--ci-timeout", 1)
+        window = _int_arg(args.window, "--window", 1)
+        ci = CommandCI(args.ci_command, timeout=ci_timeout)
+    except ValueError as exc:
+        return _fail(str(exc))
+
+    result = rollback(repo_path, args.db, args.repo, ci, window=window)
+    print(
+        f"status={result['status']}"
+        f" entry={result['entry'] or '-'}"
+        f" revert={result['revert_sha'] or '-'}"
+        f" ci_runs={result['ci_runs']}"
+    )
+    return 0 if result["status"] in ("ok", "reverted") else 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentcommit", description="Trace code lines back to agent sessions.")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -357,6 +466,24 @@ def main(argv: list[str] | None = None) -> int:
     queue_simulate.add_argument("--seed", default="0")
     queue_simulate.add_argument("--ci-minutes", default="10")
 
+    queue_run = queue_sub.add_parser("run", help="process one batch from the queue")
+    queue_run.add_argument("--repos-root", required=True)
+    queue_run.add_argument("--db", required=True)
+    queue_run.add_argument("--repo", required=True)
+    queue_run.add_argument("--ci-command", required=True)
+    queue_run.add_argument("--batch-size", default="8")
+    queue_run.add_argument("--loop", action="store_true")
+    queue_run.add_argument("--interval", default="30")
+    queue_run.add_argument("--ci-timeout", default="600")
+
+    queue_rollback = queue_sub.add_parser("rollback", help="revert the queue merge that broke main")
+    queue_rollback.add_argument("--repos-root", required=True)
+    queue_rollback.add_argument("--db", required=True)
+    queue_rollback.add_argument("--repo", required=True)
+    queue_rollback.add_argument("--ci-command", required=True)
+    queue_rollback.add_argument("--window", default="10")
+    queue_rollback.add_argument("--ci-timeout", default="600")
+
     args = parser.parse_args(argv)
     if args.command == "install":
         return _install(args.repo, args.dry_run)
@@ -382,6 +509,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "queue":
         if args.queue_command == "simulate":
             return _queue_simulate(args)
+        if args.queue_command == "run":
+            return _queue_run(args)
+        if args.queue_command == "rollback":
+            return _queue_rollback(args)
     return 1
 
 
