@@ -234,6 +234,23 @@ def acquire(
         conn.close()
 
 
+def get(db: str | Path, lease_id: str) -> Lease | None:
+    """Return a lease by id in any state, or ``None``."""
+    conn = _open(db, create=False)
+    if conn is None:
+        return None
+    try:
+        try:
+            row = conn.execute(
+                "SELECT * FROM leases WHERE id = ?", (lease_id,)
+            ).fetchone()
+        except sqlite3.OperationalError:
+            return None
+    finally:
+        conn.close()
+    return _row_to_lease(row) if row is not None else None
+
+
 def renew(
     db: str | Path,
     lease_id: str,
