@@ -254,12 +254,12 @@ def apply_change(
 
         merged = _run_raw(
             repo,
-            ["merge-tree", "--write-tree", "--name-only", "--no-messages", tip, new],
+            ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", tip, new],
             env,
         )
+        entries = merged.stdout.split("\0")
         if merged.returncode == 0:
-            lines = merged.stdout.splitlines()
-            tree = lines[0].strip() if lines else ""
+            tree = entries[0] if entries else ""
             if not tree:
                 raise RuntimeError("git merge-tree produced no tree")
             merge_sha = _run(
@@ -273,9 +273,12 @@ def apply_change(
             continue
 
         if merged.returncode == 1:
-            lines = merged.stdout.splitlines()
-            conflicts = sorted({line.strip() for line in lines[1:] if line.strip()})
-            return ChangeResult("conflict", None, conflicts)
+            conflicts: list[str] = []
+            for entry in entries[1:]:
+                if entry == "":
+                    break
+                conflicts.append(entry)
+            return ChangeResult("conflict", None, sorted(set(conflicts)))
 
         detail = merged.stderr.strip() or "git merge-tree failed"
         raise RuntimeError(detail)
