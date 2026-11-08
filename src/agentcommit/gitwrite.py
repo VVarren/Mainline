@@ -5,11 +5,21 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
 class OpError(ValueError):
     """Raised when a requested file operation cannot be applied."""
+
+
+@dataclass
+class ChangeResult:
+    """Outcome of applying a change to a branch."""
+
+    status: str
+    sha: str | None = None
+    conflicts: list[str] = field(default_factory=list)
 
 
 def _validate_path(path: object) -> str:
@@ -67,6 +77,47 @@ def _run(
         detail = proc.stderr.strip() or proc.stdout.strip() or f"git {args[0]} failed"
         raise OpError(detail)
     return proc.stdout
+
+
+def _run_raw(
+    repo: Path,
+    args: list[str],
+    env: dict[str, str],
+    *,
+    input: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        input=input,
+    )
+
+
+def validate_branch(repo: str | Path, branch: str) -> None:
+    """Raise ``OpError`` unless ``branch`` is a valid branch name."""
+    if not isinstance(branch, str) or not branch or branch.startswith("-"):
+        raise OpError(f"invalid branch name: {branch!r}")
+    _run(Path(repo), ["check-ref-format", "--branch", branch], dict(os.environ))
+
+
+def update_branch(
+    repo: str | Path,
+    branch: str,
+    new_sha: str,
+    expected_old: str | None,
+) -> bool:
+    """Atomically move ``branch`` to ``new_sha``, returning False on CAS failure."""
+    validate_branch(repo, branch)
+    old = expected_old if expected_old is not None else "0" * 40
+    proc = _run_raw(
+        Path(repo),
+        ["update-ref", f"refs/heads/{branch}", new_sha, old],
+        dict(os.environ),
+    )
+    return proc.returncode == 0
 
 
 def build_commit(
@@ -150,3 +201,83 @@ def build_commit(
             index_path.unlink()
         except OSError:
             pass
+
+
+def apply_change(
+    repo: str | Path,
+    branch: str,
+    base: str,
+    ops: list[dict],
+    message: str,
+    author_name: str,
+    author_email: str,
+    max_attempts: int = 3,
+) -> ChangeResult:
+    """Build a change and land it on ``branch``, merging when the base is stale."""
+    repo = Path(repo)
+    validate_branch(repo, branch)
+
+    new = build_commit(repo, base, ops, message, author_name, author_email)
+
+    env = dict(os.environ)
+    base_sha = _run(
+        repo, ["rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"], env
+    ).strip()
+    if not base_sha:
+        raise OpError(f"unknown base revision: {base!r}")
+
+    author_env = dict(env)
+    author_env.update(
+        GIT_AUTHOR_NAME=author_name,
+        GIT_AUTHOR_EMAIL=author_email,
+        GIT_COMMITTER_NAME=author_name,
+        GIT_COMMITTER_EMAIL=author_email,
+    )
+
+    for _ in range(max_attempts):
+        tip_proc = _run_raw(
+            repo,
+            ["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
+            env,
+        )
+        tip = tip_proc.stdout.strip() if tip_proc.returncode == 0 else ""
+
+        if not tip:
+            if update_branch(repo, branch, new, None):
+                return ChangeResult("committed", new, [])
+            continue
+
+        if tip == base_sha:
+            if update_branch(repo, branch, new, tip):
+                return ChangeResult("committed", new, [])
+            continue
+
+        merged = _run_raw(
+            repo,
+            ["merge-tree", "--write-tree", "--name-only", "--no-messages", tip, new],
+            env,
+        )
+        if merged.returncode == 0:
+            lines = merged.stdout.splitlines()
+            tree = lines[0].strip() if lines else ""
+            if not tree:
+                raise RuntimeError("git merge-tree produced no tree")
+            merge_sha = _run(
+                repo,
+                ["commit-tree", tree, "-p", tip, "-p", new],
+                author_env,
+                input=f"Merge agent change into {branch}\n",
+            ).strip()
+            if update_branch(repo, branch, merge_sha, tip):
+                return ChangeResult("merged", merge_sha, [])
+            continue
+
+        if merged.returncode == 1:
+            lines = merged.stdout.splitlines()
+            conflicts = sorted({line.strip() for line in lines[1:] if line.strip()})
+            return ChangeResult("conflict", None, conflicts)
+
+        detail = merged.stderr.strip() or "git merge-tree failed"
+        raise RuntimeError(detail)
+
+    return ChangeResult("retry_exhausted", None, [])
