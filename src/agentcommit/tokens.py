@@ -18,7 +18,7 @@ from .gitwrite import OpError
 _REPO_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _SAFE_VALUE = re.compile(r"[A-Za-z0-9._:@/+-]+")
 _TOKEN_ID = re.compile(r"[0-9a-f]{16}")
-_ACTIONS = {"read", "commit"}
+_ACTIONS = {"read", "commit", "review"}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tokens (
