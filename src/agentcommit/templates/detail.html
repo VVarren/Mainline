@@ -33,7 +33,11 @@
   <p class="muted">No summary yet.</p>
 {% endif %}
 <form method="post" action="/review/{{ repo }}/{{ item.branch }}/summarize">
-  <button type="submit" name="refresh" value="1">Summarize</button>
+  {% if llm %}
+  <button type="submit" name="refresh" value="1">Refresh summary</button>
+  {% else %}
+  <button type="submit">Summarize</button>
+  {% endif %}
 </form>
 
 <h2>Commits</h2>
