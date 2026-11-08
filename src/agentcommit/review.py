@@ -183,6 +183,7 @@ def sweep(repo_path, db, repo: str, policy: Policy | None = None) -> list[str]:
         policy = Policy()
 
     queued: list[str] = []
+    entries = mergequeue.list_entries(db, repo)
     for item in list_items(repo_path, db, repo):
         tests = [test for commit in item.commits for test in commit.tests]
         paths = [file.path for file in item.files]
@@ -190,8 +191,9 @@ def sweep(repo_path, db, repo: str, policy: Policy | None = None) -> list[str]:
             continue
 
         already = any(
-            entry.branch == item.branch and entry.sha == item.sha
-            for entry in mergequeue.list_entries(db, repo)
+            entry.branch == item.branch
+            and (entry.sha == item.sha or entry.status in ("queued", "testing"))
+            for entry in entries
         )
         if already:
             continue
