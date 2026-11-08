@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
 from . import gitread, gitwrite, idempotency, provenance, scopes, tokens
+from . import audit as audit_log
 from . import upstream as upstream_sync
 from .gitwrite import OpError
 from .upstream import UpstreamError
@@ -70,6 +71,7 @@ def create_app(
     author_email: str = "agentcommit@localhost",
     upstream: bool = False,
     require_auth: bool = False,
+    audit: bool = False,
 ) -> FastAPI:
     """Create the commit API app rooted at ``repos_root``."""
     repos_root = Path(repos_root)
@@ -114,7 +116,62 @@ def create_app(
                 status_code=403, detail=f"token does not allow path {path}"
             )
 
+    def repo_from_path(path: str) -> str | None:
+        prefix = "/repos/"
+        if path.startswith(prefix):
+            name = path[len(prefix):].split("/", 1)[0]
+            return name or None
+        return None
+
     app = FastAPI(dependencies=[Depends(authenticate)])
+
+    if audit:
+
+        @app.middleware("http")
+        async def audit_middleware(http_request: Request, call_next):
+            try:
+                response = await call_next(http_request)
+            except Exception as exc:
+                try:
+                    audit_log.record(
+                        db_path,
+                        method=http_request.method,
+                        path=http_request.url.path,
+                        status=500,
+                        repo=repo_from_path(http_request.url.path),
+                        token_id=getattr(
+                            getattr(http_request.state, "token", None), "id", None
+                        ),
+                        session_id=getattr(
+                            getattr(http_request.state, "token", None),
+                            "session_id",
+                            None,
+                        )
+                        or getattr(http_request.state, "audit_session_id", None),
+                        detail=exc.__class__.__name__,
+                    )
+                except Exception:
+                    pass
+                raise
+
+            token = getattr(http_request.state, "token", None)
+            token_id = token.id if token is not None else None
+            session_id = token.session_id if token is not None else None
+            if session_id is None:
+                session_id = getattr(http_request.state, "audit_session_id", None)
+            try:
+                audit_log.record(
+                    db_path,
+                    method=http_request.method,
+                    path=http_request.url.path,
+                    status=response.status_code,
+                    repo=repo_from_path(http_request.url.path),
+                    token_id=token_id,
+                    session_id=session_id,
+                )
+            except Exception:
+                pass
+            return response
 
     def repo_path_for(repo: str) -> Path:
         if _REPO_NAME.fullmatch(repo) is None:
@@ -203,6 +260,7 @@ def create_app(
         repo: str, request: ChangeRequest, http_request: Request
     ) -> JSONResponse:
         token = http_request.state.token
+        http_request.state.audit_session_id = request.provenance.session_id
         require_repo_scope(token, repo)
         repo_path = repo_path_for(repo)
 
