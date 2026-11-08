@@ -227,6 +227,38 @@ def _audit(args) -> int:
     return 0
 
 
+def _queue_simulate(args) -> int:
+    from .simulate import simulate
+
+    try:
+        changes = int(args.changes)
+        batch_sizes = [int(part) for part in args.batch_sizes.split(",")]
+        bad_rate = float(args.bad_rate)
+        flake_rate = float(args.flake_rate)
+        seed = int(args.seed)
+        ci_minutes = float(args.ci_minutes)
+        results = [
+            simulate(changes, batch, bad_rate, flake_rate, seed, ci_minutes)
+            for batch in batch_sizes
+        ]
+    except ValueError as exc:
+        return _fail(str(exc))
+
+    print("batch ci_runs merged rejected flaky minutes changes/hour")
+    for result in results:
+        minutes = result["total_minutes"]
+        if float(minutes).is_integer():
+            minutes_text = str(int(minutes))
+        else:
+            minutes_text = str(minutes)
+        print(
+            f"{result['batch_size']} {result['ci_runs']} {result['merged']}"
+            f" {result['rejected']} {result['flaky']} {minutes_text}"
+            f" {result['changes_per_hour']:.1f}"
+        )
+    return 0
+
+
 def _serve(
     repos_root: str,
     db: str,
@@ -314,6 +346,17 @@ def main(argv: list[str] | None = None) -> int:
     audit_parser.add_argument("--repo")
     audit_parser.add_argument("--token", dest="token_id")
 
+    queue_parser = subparsers.add_parser("queue", help="inspect and simulate the merge queue")
+    queue_sub = queue_parser.add_subparsers(dest="queue_command", required=True)
+
+    queue_simulate = queue_sub.add_parser("simulate", help="simulate batch size impact on CI")
+    queue_simulate.add_argument("--changes", default="100")
+    queue_simulate.add_argument("--batch-sizes", default="1,2,4,8,16")
+    queue_simulate.add_argument("--bad-rate", default="0.05")
+    queue_simulate.add_argument("--flake-rate", default="0.01")
+    queue_simulate.add_argument("--seed", default="0")
+    queue_simulate.add_argument("--ci-minutes", default="10")
+
     args = parser.parse_args(argv)
     if args.command == "install":
         return _install(args.repo, args.dry_run)
@@ -336,6 +379,9 @@ def main(argv: list[str] | None = None) -> int:
             return _token_revoke(args)
     if args.command == "audit":
         return _audit(args)
+    if args.command == "queue":
+        if args.queue_command == "simulate":
+            return _queue_simulate(args)
     return 1
 
 
