@@ -186,3 +186,86 @@ def test_no_args_prints_usage(capsys):
     code, out, _ = run(capsys)
     assert code in (0, None)
     assert "why <file>:<line>" in out
+
+
+# ---------- readable transcript ----------
+
+import json
+
+
+def jl(*entries):
+    return "".join(json.dumps(e) + "\n" for e in entries)
+
+
+def user(content, **extra):
+    return {"type": "user", "message": {"role": "user", "content": content}, **extra}
+
+
+def assistant(*blocks, **extra):
+    return {"type": "assistant", "message": {"role": "assistant", "content": list(blocks)}, **extra}
+
+
+def test_transcript_shows_conversation_only(repo, capsys):
+    save_transcript(repo["db"], jl(
+        {"type": "api-request", "params": {"model": "x", "huge": "SECRET-NOISE"}},
+        {"type": "file-history-snapshot", "snapshot": {}},
+        {"type": "attachment", "attachment": {"type": "environment"}},
+        user("please add a README line"),
+        assistant({"type": "thinking", "thinking": "hidden-thoughts"}),
+        assistant({"type": "text", "text": "Adding it now."}),
+        assistant({"type": "tool_use", "id": "t1", "name": "Bash",
+                   "input": {"command": "echo hi >> README.md", "description": "Append"}}),
+        user([{"type": "tool_result", "tool_use_id": "t1", "content": "ok-output"}]),
+        user("meta stuff", isMeta=True),
+        assistant({"type": "text", "text": "subagent-chatter"}, isSidechain=True),
+    ))
+    code, out, err = run(capsys, "app.py:1")
+    assert code == 0, err
+    assert "please add a README line" in out
+    assert "Adding it now." in out
+    assert "Bash" in out and "echo hi >> README.md" in out
+    assert "ok-output" in out
+    for noise in ("SECRET-NOISE", "file-history-snapshot", "hidden-thoughts",
+                  "meta stuff", "subagent-chatter", '{"type"'):
+        assert noise not in out
+
+
+def test_long_entries_are_shortened(repo, capsys):
+    save_transcript(repo["db"], jl(
+        user("start " + "x" * 5000),
+        user([{"type": "tool_result", "tool_use_id": "t", "content": "line1\n" + "y" * 5000}]),
+    ))
+    code, out, _ = run(capsys, "app.py:1")
+    assert code == 0
+    assert "start" in out and "line1" in out
+    assert max(len(l) for l in out.splitlines()) <= 300
+
+
+def test_system_reminders_removed_from_text(repo, capsys):
+    save_transcript(repo["db"], jl(
+        user("<system-reminder>\nbig hidden context\n</system-reminder>do the thing"),
+    ))
+    code, out, _ = run(capsys, "app.py:1")
+    assert "do the thing" in out
+    assert "big hidden context" not in out
+
+
+def test_lines_counts_conversation_entries(repo, capsys):
+    entries = []
+    for i in range(10):
+        entries.append({"type": "api-request", "params": {}})
+        entries.append(user(f"prompt-{i:02d}"))
+    save_transcript(repo["db"], jl(*entries))
+    code, out, _ = run(capsys, "app.py:1", "--lines", "3")
+    assert code == 0
+    assert "prompt-07" in out and "prompt-09" in out
+    assert "prompt-06" not in out
+
+
+def test_tool_result_list_content(repo, capsys):
+    save_transcript(repo["db"], jl(
+        user([{"type": "tool_result", "tool_use_id": "t",
+               "content": [{"type": "text", "text": "nested-result"}]}]),
+    ))
+    _, out, _ = run(capsys, "app.py:1")
+    assert "nested-result" in out
