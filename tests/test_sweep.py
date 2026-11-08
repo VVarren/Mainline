@@ -114,3 +114,12 @@ def test_cli(capsys, env):
 def test_cli_unknown_repo(capsys, env):
     code, out, err = cmd(capsys, env, repo="nope")
     assert code == 1 and out == "" and err.startswith("agentcommit: ")
+
+
+def test_branch_still_queued_at_older_commit_is_skipped(env):
+    run(env)                                   # agent/docs queued at its first commit
+    branch(env["bare"], "agent/docs", [{"write": "README.md", "content": "newer\n"}],
+           "Docs newer\n\nTests: passed\n", base=env["shas"]["agent/docs"])
+    branch(env["bare"], "agent/more-docs", [{"write": "docs/more.md", "content": "m\n"}], "More\n\nTests: passed\n")
+    assert run(env) == ["agent/more-docs"]     # no crash; the still-queued branch is skipped
+    assert [e.branch for e in mergequeue.list_entries(env["db"], "myapp")] == ["agent/docs", "agent/more-docs"]
