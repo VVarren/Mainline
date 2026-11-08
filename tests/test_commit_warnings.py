@@ -158,10 +158,21 @@ def test_enforcement_blocks(env):
         conn.close()
 
 
-def test_enforcement_allows_own_and_read_leases(env):
+def test_enforcement_allows_own_lease(env):
     lease(env, "src/billing", holder=A)
+    assert post(env["enforcing"], body(env["main"])).status_code == 201
+
+
+def test_enforcement_allows_other_read_lease(env):
     lease(env, "src", holder=B, mode="read")
     assert post(env["enforcing"], body(env["main"])).status_code == 201
+
+
+def test_read_lease_still_clashes_with_overlapping_write(env):
+    # guards the lease rules from task 20: overlap, not exact path, decides clashes
+    lease(env, "src/billing", holder=A)
+    with pytest.raises(leases.LeaseConflict):
+        lease(env, "src", holder=B, mode="read")
 
 
 def test_enforcement_allows_unrelated(env):
