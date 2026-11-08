@@ -247,3 +247,12 @@ def test_rejected_requests_leave_no_refs(env):
     post(env, body(env["main"], ops=[{"write": "../x", "content": "x"}]))
     post(env, body(env["main"], provenance={"model": MODEL, "session_id": "bad id"}))
     assert git(env["bare"], "for-each-ref") == before
+
+
+@pytest.mark.parametrize("message", ["", "   ", "\n\n"])
+def test_empty_message(env, message):
+    before = git(env["bare"], "for-each-ref")
+    r = post(env, body(env["main"], message=message))
+    assert r.status_code == 400
+    assert git(env["bare"], "for-each-ref") == before
+    assert not env["db"].exists()
