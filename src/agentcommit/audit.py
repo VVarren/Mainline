@@ -98,6 +98,10 @@ def recent(
     conn.row_factory = sqlite3.Row
     try:
         rows = conn.execute(query, params).fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            return []
+        raise
     finally:
         conn.close()
     return [dict(row) for row in rows]
