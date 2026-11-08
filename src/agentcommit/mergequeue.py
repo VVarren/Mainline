@@ -245,11 +245,14 @@ def next_batch(db: str | Path, repo: str, size: int) -> list[QueueEntry]:
         return []
     now = datetime.now(timezone.utc)
     try:
+        conn.execute("BEGIN IMMEDIATE")
         try:
-            conn.execute("BEGIN IMMEDIATE")
-        except sqlite3.OperationalError:
-            return []
-        try:
+            has_table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'queue'"
+            ).fetchone()
+            if has_table is None:
+                conn.execute("ROLLBACK")
+                return []
             rows = conn.execute(
                 "SELECT * FROM queue WHERE repo = ? AND status = 'queued' "
                 "ORDER BY seq LIMIT ?",
