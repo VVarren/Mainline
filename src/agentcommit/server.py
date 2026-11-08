@@ -10,7 +10,9 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
 from . import gitread, gitwrite, idempotency, provenance
+from . import upstream as upstream_sync
 from .gitwrite import OpError
+from .upstream import UpstreamError
 
 _REPO_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _FORBIDDEN_AUTHOR = set("<>\n\r")
@@ -66,6 +68,7 @@ def create_app(
     *,
     author_name: str = "agentcommit",
     author_email: str = "agentcommit@localhost",
+    upstream: bool = False,
 ) -> FastAPI:
     """Create the commit API app rooted at ``repos_root``."""
     repos_root = Path(repos_root)
@@ -120,6 +123,12 @@ def create_app(
         else:
             name, email = author_name, author_email
 
+        if upstream:
+            try:
+                upstream_sync.fetch(repo_path)
+            except UpstreamError:
+                pass
+
         try:
             result = gitwrite.apply_change(
                 repo_path, branch, request.base, request.ops, message, name, email
@@ -132,7 +141,15 @@ def create_app(
             body = ChangeResponse(
                 status=result.status, sha=result.sha, branch=branch
             )
-            return 201, body.model_dump(exclude_none=True)
+            content = body.model_dump(exclude_none=True)
+            if upstream:
+                try:
+                    upstream_sync.push_branch(repo_path, branch)
+                    content["pushed"] = True
+                except UpstreamError as exc:
+                    content["pushed"] = False
+                    content["push_error"] = str(exc)
+            return 201, content
 
         if result.status == "conflict":
             body = ChangeResponse(status="conflict", conflicts=result.conflicts)

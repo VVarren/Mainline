@@ -136,6 +136,33 @@ def _install(repo_arg: str | None, dry_run: bool) -> int:
     return 0
 
 
+def _serve(
+    repos_root: str,
+    db: str,
+    repos: list[str],
+    host: str,
+    port: int,
+) -> int:
+    from . import upstream as upstream_sync
+    from .server import create_app
+
+    for value in repos:
+        if "=" not in value:
+            return _fail(f"invalid --repo value (expected NAME=URL): {value!r}")
+        name, url = value.split("=", 1)
+        try:
+            upstream_sync.ensure_mirror(repos_root, name, url)
+        except (ValueError, upstream_sync.UpstreamError) as exc:
+            return _fail(str(exc))
+
+    app = create_app(repos_root, db, upstream=bool(repos))
+
+    import uvicorn
+
+    uvicorn.run(app, host=host, port=port)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentcommit", description="Trace code lines back to agent sessions.")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -144,9 +171,20 @@ def main(argv: list[str] | None = None) -> int:
     install_parser.add_argument("--repo", help="repository root (defaults to the current git toplevel)")
     install_parser.add_argument("--dry-run", action="store_true", help="print settings without writing")
 
+    serve_parser = subparsers.add_parser("serve", help="run the commit API server")
+    serve_parser.add_argument("--repos-root", required=True, help="directory containing bare repositories")
+    serve_parser.add_argument("--db", required=True, help="provenance database path")
+    serve_parser.add_argument(
+        "--repo", action="append", default=[], metavar="NAME=URL", help="mirror an upstream repository"
+    )
+    serve_parser.add_argument("--host", default="127.0.0.1")
+    serve_parser.add_argument("--port", type=int, default=8000)
+
     args = parser.parse_args(argv)
     if args.command == "install":
         return _install(args.repo, args.dry_run)
+    if args.command == "serve":
+        return _serve(args.repos_root, args.db, args.repo, args.host, args.port)
     return 1
 
 

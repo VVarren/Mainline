@@ -12,6 +12,7 @@ license = { text = "MIT" }
 authors = [{ name = "agentcommit contributors" }]
 dependencies = [
     "fastapi>=0.162.2",
+    "uvicorn>=0.54.0",
 ]
 
 [project.optional-dependencies]
