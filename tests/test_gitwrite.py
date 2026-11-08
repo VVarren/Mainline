@@ -239,3 +239,12 @@ def test_temp_index_removed_on_failure(bare):
     with pytest.raises(OpError):
         build(bare, [{"write": "README.md/x", "content": "1"}])
     assert leftover_indexes(bare) == []
+
+
+# --- non-ASCII paths ---
+
+def test_unicode_path_write_and_delete(bare):
+    first = build(bare, [{"write": "ü dir/é.txt", "content": "hi\n"}])
+    assert "ü dir/é.txt" in git(bare, "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", first)
+    second = build(bare, [{"delete": "ü dir/é.txt"}], base=first)
+    assert files_at(bare, second) == ["README.md", "src/app.py"]
