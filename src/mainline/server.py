@@ -1049,13 +1049,38 @@ def create_app(
                 summary, _ = review_summary(repo_path, repo, item)
                 rows.append(summary)
             rows.sort(key=lambda row: (-row["score"], row["branch"]))
+
+            recent_entries = mergequeue.recent(db_path, repo)
+            recent_rows = []
+            for entry in recent_entries:
+                log_line = None
+                if entry.status in ("rejected", "reverted") and entry.log:
+                    log_line = next(
+                        (line.strip() for line in entry.log.splitlines() if line.strip()),
+                        None,
+                    )
+                recent_rows.append(
+                    {
+                        "branch": entry.branch,
+                        "status": entry.status,
+                        "merged_sha_short": entry.merged_sha[:7] if entry.merged_sha else None,
+                        "updated_at": entry.updated_at.isoformat(),
+                        "log_line": log_line,
+                    }
+                )
+            merged_recent = sum(1 for entry in recent_entries if entry.status == "merged")
         except HTTPException as exc:
             return page_error(http_request, exc.status_code, str(exc.detail))
 
         return templates.TemplateResponse(
             http_request,
             "inbox.html",
-            {"repo": repo, "items": rows},
+            {
+                "repo": repo,
+                "items": rows,
+                "recent": recent_rows,
+                "merged_recent": merged_recent,
+            },
         )
 
     @app.post("/review/{repo}/{branch:path}/approve")
@@ -1177,7 +1202,8 @@ def create_app(
             summary, _ = review_summary(repo_path, repo, item)
             rows.append(summary)
         rows.sort(key=lambda row: (-row["score"], row["branch"]))
-        return {"items": rows}
+        recent = [_queue_json(entry) for entry in mergequeue.recent(db_path, repo)]
+        return {"items": rows, "recent": recent}
 
     @app.post("/repos/{repo}/reviews/{branch:path}/approve")
     def approve_review(
