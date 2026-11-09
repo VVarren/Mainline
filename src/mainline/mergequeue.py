@@ -354,3 +354,25 @@ def requeue_testing(db: str | Path, repo: str) -> int:
         return cursor.rowcount
     finally:
         conn.close()
+
+
+def recent(db: str | Path, repo: str, limit: int = 10) -> list[QueueEntry]:
+    """Return recently updated entries for ``repo``, newest first."""
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
+        raise ValueError(f"invalid limit: {limit!r}")
+
+    conn = _open(db, create=False)
+    if conn is None:
+        return []
+    try:
+        try:
+            rows = conn.execute(
+                "SELECT * FROM queue WHERE repo = ? "
+                "ORDER BY updated_at DESC, seq DESC LIMIT ?",
+                (repo, limit),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return []
+    finally:
+        conn.close()
+    return [_row_to_entry(row) for row in rows]
