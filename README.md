@@ -59,7 +59,7 @@ Mainline keeps git as the storage format and GitHub as the source of truth, and 
 
 ## Install
 
-Mainline isn't on PyPI yet. It needs Python 3.11+, git 2.40+ and [uv](https://docs.astral.sh/uv/).
+Mainline isn't on PyPI yet. You'll need Python 3.11 or newer, git 2.40 or newer, and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/VVarren/Mainline.git
@@ -71,7 +71,7 @@ For `mainline mount`, install the optional FUSE extra (`uv sync --extra fuse`). 
 
 ## Quick start: provenance for Claude Code
 
-In the repo where you use Claude Code:
+Run this inside the repository where you use Claude Code:
 
 ```bash
 mainline install            # adds the hooks to .claude/settings.json and ignores .mainline/
@@ -133,7 +133,7 @@ Run any command with `--help` for all options. The FastAPI app also serves inter
 
 ## Current limits
 
-- The review page's Claude summaries need a reviewer passed to `create_app(reviewer=ClaudeReviewer())` from Python. `mainline serve` doesn't set one up yet, so Summarize reports that no reviewer is configured.
+- The review page's Claude summaries require a reviewer configured in Python via `create_app(reviewer=ClaudeReviewer())`. `mainline serve` doesn't set one up yet, so Summarize reports that no reviewer is configured.
 - Review items are the server's own `agent/*` branches, not GitHub pull requests.
 - The mount is read-only. Writing through it, and `git status` inside it, aren't built.
 - Without `--push-main`, the merge queue only updates the server's copy of `main`. If the server also mirrors GitHub, the next fetch replaces that copy with GitHub's `main`.
@@ -141,7 +141,7 @@ Run any command with `--help` for all options. The FastAPI app also serves inter
 
 ## Security notes
 
-- Transcripts can contain secrets. They stay in `.mainline/`, which `mainline install` adds to `.gitignore`; never commit it or any database file.
+- Transcripts can contain secrets. They stay in `.mainline/`, which `mainline install` adds to `.gitignore`; never commit that folder or any database file.
 - Claude summaries send the commit messages and the diff to the Anthropic API. Transcripts are never sent.
 - The server never force-pushes, and only pushes `main` when you pass `--push-main`.
 
