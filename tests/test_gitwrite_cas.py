@@ -3,8 +3,8 @@ import subprocess
 
 import pytest
 
-from agentcommit import gitwrite
-from agentcommit.gitwrite import ChangeResult, OpError, apply_change, update_branch
+from mainline import gitwrite
+from mainline.gitwrite import ChangeResult, OpError, apply_change, update_branch
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 ZERO = "0" * 40

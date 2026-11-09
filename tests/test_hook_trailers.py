@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from agentcommit.hook_trailers import add_trailers
+from mainline.hook_trailers import add_trailers
 
 SID = "abc-123"
 MODEL = "claude-opus-5-5"
@@ -117,12 +117,12 @@ def test_unbalanced_quotes_unchanged():
 
 def run_hook(payload, env_model=None, raw=None):
     env = dict(os.environ)
-    env.pop("AGENTCOMMIT_MODEL", None)
+    env.pop("MAINLINE_MODEL", None)
     if env_model is not None:
-        env["AGENTCOMMIT_MODEL"] = env_model
+        env["MAINLINE_MODEL"] = env_model
     stdin = raw if raw is not None else json.dumps(payload)
     return subprocess.run(
-        [sys.executable, "-m", "agentcommit.hook_trailers"],
+        [sys.executable, "-m", "mainline.hook_trailers"],
         input=stdin,
         capture_output=True,
         text=True,

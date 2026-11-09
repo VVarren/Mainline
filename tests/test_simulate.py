@@ -2,8 +2,8 @@ import math
 
 import pytest
 
-from agentcommit import cli
-from agentcommit.simulate import simulate
+from mainline import cli
+from mainline.simulate import simulate
 
 KEYS = {"batch_size", "ci_runs", "merged", "rejected", "flaky", "total_minutes", "changes_per_hour"}
 
@@ -111,4 +111,4 @@ def test_cli_errors(capsys, args):
     code, out, err = run(capsys, *args)
     assert code == 1
     assert out == ""
-    assert err.startswith("agentcommit: ")
+    assert err.startswith("mainline: ")

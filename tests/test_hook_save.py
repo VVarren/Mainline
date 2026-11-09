@@ -5,15 +5,15 @@ import sys
 
 import pytest
 
-from agentcommit.hook_trailers import is_git_commit
-from agentcommit.store import get_session, open_store
+from mainline.hook_trailers import is_git_commit
+from mainline.store import get_session, open_store
 
 
 def run_hook(stdin, db, cwd=None):
     env = dict(os.environ)
-    env["AGENTCOMMIT_DB"] = str(db)
+    env["MAINLINE_DB"] = str(db)
     return subprocess.run(
-        [sys.executable, "-m", "agentcommit.hook_save"],
+        [sys.executable, "-m", "mainline.hook_save"],
         input=stdin, capture_output=True, text=True, env=env, cwd=cwd,
     )
 

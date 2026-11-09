@@ -5,10 +5,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit.objcache import ObjectCache, TreeEntry, blob_sha
-from agentcommit.objclient import HttpSource, LocalSource, ObjectStore
-from agentcommit.server import create_app
-from agentcommit.tokens import create_token
+from mainline.objcache import ObjectCache, TreeEntry, blob_sha
+from mainline.objclient import HttpSource, LocalSource, ObjectStore
+from mainline.server import create_app
+from mainline.tokens import create_token
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 BINARY = bytes(range(256))
@@ -213,7 +213,7 @@ def test_store_missing_propagates(env):
 
 
 def test_store_with_layered_cache(env):
-    from agentcommit.objcache import LayeredCache
+    from mainline.objcache import LayeredCache
     shared = ObjectCache(env["tmp"] / "shared")
     shared.put_blob(env["readme"], b"hello\n")
     s = ObjectStore(local(env), LayeredCache(ObjectCache(env["tmp"] / "local"), shared))

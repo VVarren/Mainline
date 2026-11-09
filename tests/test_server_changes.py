@@ -4,8 +4,8 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit.server import create_app
-from agentcommit.store import get_session, open_store
+from mainline.server import create_app
+from mainline.store import get_session, open_store
 
 SID = "11111111-2222-3333-4444-555555555555"
 MODEL = "claude-opus-5-5"
@@ -107,7 +107,7 @@ def test_transcript_saved(env):
 
 def test_default_author(env):
     sha = post(env, body(env["main"])).json()["sha"]
-    assert git(env["bare"], "log", "-1", "--format=%an <%ae>", sha).strip() == "agentcommit <agentcommit@localhost>"
+    assert git(env["bare"], "log", "-1", "--format=%an <%ae>", sha).strip() == "mainline <mainline@localhost>"
 
 
 def test_custom_author(env):
@@ -155,7 +155,7 @@ def test_conflict(env, tmp_path):
 
 
 def test_retry_exhausted(env, monkeypatch):
-    from agentcommit import gitwrite
+    from mainline import gitwrite
     monkeypatch.setattr(gitwrite, "update_branch", lambda *a: False)
     r = post(env, body(env["main"]))
     assert r.status_code == 409

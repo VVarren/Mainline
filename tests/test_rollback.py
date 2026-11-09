@@ -3,11 +3,11 @@ import subprocess
 
 import pytest
 
-from agentcommit import mergequeue
-from agentcommit.ci import CIResult, FakeCI
-from agentcommit.gitwrite import build_commit
-from agentcommit.queuerunner import process_batch
-from agentcommit.rollback import rollback
+from mainline import mergequeue
+from mainline.ci import CIResult, FakeCI
+from mainline.gitwrite import build_commit
+from mainline.queuerunner import process_batch
+from mainline.rollback import rollback
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
@@ -100,7 +100,7 @@ def test_reverts_bad_merge(env):
     assert r["ci_runs"] == len(ci.runs)
     assert git(env["bare"], "log", "-1", "--format=%P", "main").split() == [old_tip]
     assert git(env["bare"], "log", "-1", "--format=%s", "main").strip() == f"Revert queue merge {e['b'].id}"
-    assert git(env["bare"], "log", "-1", "--format=%an <%ae>", "main").strip() == "agentcommit <agentcommit@localhost>"
+    assert git(env["bare"], "log", "-1", "--format=%an <%ae>", "main").strip() == "mainline <mainline@localhost>"
     assert not has_file(env["bare"], "main", "b.txt")
     assert has_file(env["bare"], "main", "a.txt") and has_file(env["bare"], "main", "c.txt")
     got = mergequeue.get(env["db"], e["b"].id)

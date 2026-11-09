@@ -3,8 +3,8 @@ import subprocess
 
 import pytest
 
-from agentcommit.batch import BatchResult, build_candidate
-from agentcommit.gitwrite import build_commit
+from mainline.batch import BatchResult, build_candidate
+from mainline.gitwrite import build_commit
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
@@ -65,7 +65,7 @@ def test_clean_batch(repo):
     assert parents(repo, merge_a) == [base, a]
     assert git(repo, "log", "-1", "--format=%s", merge_a).strip() == "Merge queue: A"
     assert git(repo, "log", "-1", "--format=%an <%ae>|%cn <%ce>", merge_b).strip() == \
-        "agentcommit <agentcommit@localhost>|agentcommit <agentcommit@localhost>"
+        "mainline <mainline@localhost>|mainline <mainline@localhost>"
 
 
 def test_always_merge_commit_even_if_fast_forward(repo):

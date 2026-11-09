@@ -15,7 +15,7 @@ _SHA40 = re.compile(r"[0-9a-f]{40}")
 
 
 class HttpSource:
-    """Fetch objects from the agentcommit object endpoints."""
+    """Fetch objects from the mainline object endpoints."""
 
     def __init__(self, base_url: str, repo: str, token: str | None = None, client=None):
         self.repo = repo

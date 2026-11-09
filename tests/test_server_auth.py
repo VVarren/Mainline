@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit.server import create_app
-from agentcommit.tokens import create_token, revoke_token
+from mainline.server import create_app
+from mainline.tokens import create_token, revoke_token
 
 SID = "11111111-2222-3333-4444-555555555555"
 OTHER_SID = "99999999-2222-3333-4444-555555555555"

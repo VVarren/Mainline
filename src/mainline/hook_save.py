@@ -49,7 +49,7 @@ def main() -> int:
         finally:
             store.close()
     except Exception as exc:  # noqa: BLE001 - the hook must never block Claude
-        print(f"agentcommit: {exc}", file=sys.stderr)
+        print(f"mainline: {exc}", file=sys.stderr)
     return 0
 
 

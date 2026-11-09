@@ -3,10 +3,10 @@ import subprocess
 
 import pytest
 
-from agentcommit import cli, mergequeue
-from agentcommit.gitwrite import build_commit
-from agentcommit.policy import Policy, approvals
-from agentcommit.review import sweep
+from mainline import cli, mergequeue
+from mainline.gitwrite import build_commit
+from mainline.policy import Policy, approvals
+from mainline.review import sweep
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
@@ -113,7 +113,7 @@ def test_cli(capsys, env):
 
 def test_cli_unknown_repo(capsys, env):
     code, out, err = cmd(capsys, env, repo="nope")
-    assert code == 1 and out == "" and err.startswith("agentcommit: ")
+    assert code == 1 and out == "" and err.startswith("mainline: ")
 
 
 def test_branch_still_queued_at_older_commit_is_skipped(env):

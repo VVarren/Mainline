@@ -1,4 +1,4 @@
-"""The ``agentcommit`` command line interface."""
+"""The ``mainline`` command line interface."""
 
 from __future__ import annotations
 
@@ -14,15 +14,15 @@ from pathlib import Path
 _REPO_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 
 _HOOKS = (
-    ("PreToolUse", "agentcommit.hook_trailers"),
-    ("PostToolUse", "agentcommit.hook_save"),
+    ("PreToolUse", "mainline.hook_trailers"),
+    ("PostToolUse", "mainline.hook_save"),
 )
 
-_IGNORE_LINES = {".agentcommit/", ".agentcommit", "/.agentcommit/", "/.agentcommit"}
+_IGNORE_LINES = {".mainline/", ".mainline", "/.mainline/", "/.mainline"}
 
 
 def _fail(message: str) -> int:
-    print(f"agentcommit: {message}", file=sys.stderr)
+    print(f"mainline: {message}", file=sys.stderr)
     return 1
 
 
@@ -91,7 +91,7 @@ def _gitignore_content(repo: Path) -> str:
         return content
     if content and not content.endswith("\n"):
         content += "\n"
-    return content + ".agentcommit/\n"
+    return content + ".mainline/\n"
 
 
 def _install(repo_arg: str | None, dry_run: bool) -> int:
@@ -136,7 +136,7 @@ def _install(repo_arg: str | None, dry_run: bool) -> int:
     except OSError as exc:
         return _fail(f"could not write settings: {exc}")
 
-    print(f"Installed agentcommit hooks in {settings_file}")
+    print(f"Installed mainline hooks in {settings_file}")
     return 0
 
 
@@ -474,7 +474,7 @@ def _mount(args) -> int:
     cache_dir = (
         Path(args.cache_dir).expanduser()
         if args.cache_dir
-        else Path.home() / ".cache" / "agentcommit" / "objects"
+        else Path.home() / ".cache" / "mainline" / "objects"
     )
     shared = (
         ObjectCache(Path(args.shared_cache).expanduser())
@@ -553,7 +553,7 @@ def _push_retry(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="agentcommit", description="Trace code lines back to agent sessions.")
+    parser = argparse.ArgumentParser(prog="mainline", description="Trace code lines back to agent sessions.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     install_parser = subparsers.add_parser("install", help="install Claude Code hooks in a repository")

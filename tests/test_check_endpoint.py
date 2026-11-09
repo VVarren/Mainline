@@ -4,10 +4,10 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit import leases
-from agentcommit.gitwrite import build_commit
-from agentcommit.server import create_app
-from agentcommit.tokens import create_token
+from mainline import leases
+from mainline.gitwrite import build_commit
+from mainline.server import create_app
+from mainline.tokens import create_token
 
 A = "session-a"
 B = "session-b"

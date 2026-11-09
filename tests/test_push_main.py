@@ -3,11 +3,11 @@ import subprocess
 
 import pytest
 
-from agentcommit import cli, mergequeue, upstream
-from agentcommit.ci import CIResult, FakeCI
-from agentcommit.gitwrite import build_commit
-from agentcommit.queuerunner import process_batch
-from agentcommit.upstream import PushRejected, UpstreamError, ensure_mirror, has_origin, push_main
+from mainline import cli, mergequeue, upstream
+from mainline.ci import CIResult, FakeCI
+from mainline.gitwrite import build_commit
+from mainline.queuerunner import process_batch
+from mainline.upstream import PushRejected, UpstreamError, ensure_mirror, has_origin, push_main
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
@@ -229,4 +229,4 @@ def test_cli_push_main_without_origin(capsys, env):
     git(env["mirror"], "remote", "remove", "origin")
     code, out, err = cli_run(capsys, env, "--push-main")
     assert code == 1 and out == ""
-    assert err.startswith("agentcommit: ") and "origin" in err
+    assert err.startswith("mainline: ") and "origin" in err

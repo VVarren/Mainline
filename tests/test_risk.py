@@ -1,6 +1,6 @@
 import pytest
 
-from agentcommit.risk import RiskConfig, RiskResult, matches, score
+from mainline.risk import RiskConfig, RiskResult, matches, score
 
 
 @pytest.mark.parametrize("path,pattern,ok", [

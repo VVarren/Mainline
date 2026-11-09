@@ -166,7 +166,7 @@ def main() -> int:
     session_id = payload.get("session_id")
     if not isinstance(session_id, str):
         session_id = ""
-    model = os.environ.get("AGENTCOMMIT_MODEL", "unknown")
+    model = os.environ.get("MAINLINE_MODEL", "unknown")
 
     updated_command = add_trailers(command, session_id, model)
     if updated_command == command:

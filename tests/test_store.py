@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from agentcommit.store import db_path, get_session, open_store, save_session
+from mainline.store import db_path, get_session, open_store, save_session
 
 
 @pytest.fixture
@@ -71,21 +71,21 @@ def test_sql_injection_safe(store):
 
 
 def test_db_path_env_override(tmp_path, monkeypatch):
-    monkeypatch.setenv("AGENTCOMMIT_DB", str(tmp_path / "custom.db"))
+    monkeypatch.setenv("MAINLINE_DB", str(tmp_path / "custom.db"))
     assert Path(db_path(tmp_path)) == tmp_path / "custom.db"
 
 
 def test_db_path_repo_root(tmp_path, monkeypatch):
-    monkeypatch.delenv("AGENTCOMMIT_DB", raising=False)
+    monkeypatch.delenv("MAINLINE_DB", raising=False)
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     sub = tmp_path / "src" / "pkg"
     sub.mkdir(parents=True)
     got = Path(db_path(sub)).resolve()
-    assert got == (tmp_path / ".agentcommit" / "provenance.db").resolve()
+    assert got == (tmp_path / ".mainline" / "provenance.db").resolve()
 
 
 def test_db_path_outside_repo(tmp_path, monkeypatch):
-    monkeypatch.delenv("AGENTCOMMIT_DB", raising=False)
+    monkeypatch.delenv("MAINLINE_DB", raising=False)
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
     got = Path(db_path(tmp_path)).resolve()
-    assert got == (tmp_path / ".agentcommit" / "provenance.db").resolve()
+    assert got == (tmp_path / ".mainline" / "provenance.db").resolve()

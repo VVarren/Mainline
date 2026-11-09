@@ -1,6 +1,6 @@
 import pytest
 
-from agentcommit.bisect import BisectResult, find_bad
+from mainline.bisect import BisectResult, find_bad
 
 
 def fake_ci(bad=(), flaky_once=(), calls=None):

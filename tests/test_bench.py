@@ -2,8 +2,8 @@ import subprocess
 
 import pytest
 
-from agentcommit import cli
-from agentcommit.bench import compare, make_repo
+from mainline import cli
+from mainline.bench import compare, make_repo
 
 
 def git(repo, *args):
@@ -109,4 +109,4 @@ def test_cli(capsys, repo):
 ])
 def test_cli_errors(capsys, repo, args):
     code, out, err = run(capsys, "--repos-root", str(repo), *args)
-    assert code == 1 and out == "" and err.startswith("agentcommit: ")
+    assert code == 1 and out == "" and err.startswith("mainline: ")

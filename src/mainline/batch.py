@@ -7,8 +7,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-_AUTHOR_NAME = "agentcommit"
-_AUTHOR_EMAIL = "agentcommit@localhost"
+_AUTHOR_NAME = "mainline"
+_AUTHOR_EMAIL = "mainline@localhost"
 
 
 @dataclass

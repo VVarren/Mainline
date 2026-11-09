@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import anthropic
 import pytest
 
-from agentcommit import llmreview
-from agentcommit.llmreview import (DEFAULT_MODEL, FALLBACK_BETA, SCHEMA, ClaudeReviewer, FakeReviewer,
+from mainline import llmreview
+from mainline.llmreview import (DEFAULT_MODEL, FALLBACK_BETA, SCHEMA, ClaudeReviewer, FakeReviewer,
                                    LLMReview, LLMReviewError, cached, review_and_cache)
 
 S1 = "1" * 40

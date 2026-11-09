@@ -5,9 +5,9 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit.gitwrite import build_commit
-from agentcommit.llmreview import FakeReviewer, LLMReview
-from agentcommit.server import create_app
+from mainline.gitwrite import build_commit
+from mainline.llmreview import FakeReviewer, LLMReview
+from mainline.server import create_app
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 ORIGIN = {"Origin": "http://testserver"}

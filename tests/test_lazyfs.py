@@ -3,9 +3,9 @@ import subprocess
 
 import pytest
 
-from agentcommit.lazyfs import Attr, LazyTree
-from agentcommit.objcache import ObjectCache
-from agentcommit.objclient import LocalSource, ObjectStore
+from mainline.lazyfs import Attr, LazyTree
+from mainline.objcache import ObjectCache
+from mainline.objclient import LocalSource, ObjectStore
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 

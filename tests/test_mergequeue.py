@@ -3,7 +3,7 @@ from datetime import datetime
 
 import pytest
 
-from agentcommit.mergequeue import (QueueEntry, enqueue, finish, get, list_entries, next_batch,
+from mainline.mergequeue import (QueueEntry, enqueue, finish, get, list_entries, next_batch,
                                     remove, requeue_testing)
 
 S1 = "1" * 40

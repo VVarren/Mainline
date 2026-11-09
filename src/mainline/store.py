@@ -55,11 +55,11 @@ def get_session(store: sqlite3.Connection, session_id: str) -> str | None:
 def db_path(cwd: str | Path) -> Path:
     """Return the provenance database path for ``cwd``.
 
-    ``AGENTCOMMIT_DB`` overrides the location. Otherwise the database lives in
-    ``.agentcommit/provenance.db`` at the git repository root, falling back to
+    ``MAINLINE_DB`` overrides the location. Otherwise the database lives in
+    ``.mainline/provenance.db`` at the git repository root, falling back to
     ``cwd`` when it is not inside a repository.
     """
-    override = os.environ.get("AGENTCOMMIT_DB")
+    override = os.environ.get("MAINLINE_DB")
     if override:
         return Path(override)
 
@@ -75,4 +75,4 @@ def db_path(cwd: str | Path) -> Path:
         root = Path(result.stdout.strip())
     except (OSError, subprocess.SubprocessError):
         root = cwd
-    return root / ".agentcommit" / "provenance.db"
+    return root / ".mainline" / "provenance.db"

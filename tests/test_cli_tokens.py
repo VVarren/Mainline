@@ -5,9 +5,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit import cli
-from agentcommit.audit import record
-from agentcommit.tokens import list_tokens, verify_token
+from mainline import cli
+from mainline.audit import record
+from mainline.tokens import list_tokens, verify_token
 
 SID = "11111111-2222-3333-4444-555555555555"
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
@@ -84,7 +84,7 @@ def test_bad_ttl(capsys, db, ttl):
     code, out, err = create(capsys, db, "--ttl", ttl)
     assert code == 1
     assert out == ""
-    assert err.startswith("agentcommit: ")
+    assert err.startswith("mainline: ")
 
 
 @pytest.mark.parametrize("extra", [
@@ -100,7 +100,7 @@ def test_create_bad_values(capsys, db, extra):
     code, out, err = run(capsys, *(args + extra))
     assert code == 1
     assert out == ""
-    assert err.startswith("agentcommit: ")
+    assert err.startswith("mainline: ")
 
 
 def test_create_needs_action(capsys, db):
@@ -148,14 +148,14 @@ def test_revoke(capsys, db):
     assert list_tokens(db)[0].revoked_at is not None
     code, out, err = run(capsys, "token", "revoke", "--db", str(db), tok.id)
     assert code == 1
-    assert err.startswith("agentcommit: ")
+    assert err.startswith("mainline: ")
 
 
 def test_revoke_unknown(capsys, db):
     create(capsys, db)
     code, _, err = run(capsys, "token", "revoke", "--db", str(db), "0123456789abcdef")
     assert code == 1
-    assert err.startswith("agentcommit: ")
+    assert err.startswith("mainline: ")
 
 
 # --- audit ---
@@ -189,7 +189,7 @@ def test_audit_filters_and_limit(capsys, db):
 def test_audit_bad_limit(capsys, db):
     code, _, err = run(capsys, "audit", "--db", str(db), "--limit", "0")
     assert code == 1
-    assert err.startswith("agentcommit: ")
+    assert err.startswith("mainline: ")
 
 
 def test_audit_missing_db(capsys, db):
@@ -226,7 +226,7 @@ def serve_app(monkeypatch, repos, db, *extra):
 def test_serve_auth_and_audit_on_by_default(monkeypatch, repos, db):
     client = serve_app(monkeypatch, repos, db)
     assert client.get("/repos/myapp/tree").status_code == 401
-    from agentcommit.audit import recent
+    from mainline.audit import recent
     assert recent(db)[0]["status"] == 401
 
 
@@ -240,5 +240,5 @@ def test_serve_token_works(monkeypatch, repos, db, capsys):
 def test_serve_no_auth(monkeypatch, repos, db):
     client = serve_app(monkeypatch, repos, db, "--no-auth")
     assert client.get("/repos/myapp/tree").status_code == 200
-    from agentcommit.audit import recent
+    from mainline.audit import recent
     assert recent(db) == []

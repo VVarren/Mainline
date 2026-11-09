@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from agentcommit.scopes import action_allowed, branch_allowed, has_full_path_access, path_allowed, repo_allowed
+from mainline.scopes import action_allowed, branch_allowed, has_full_path_access, path_allowed, repo_allowed
 
 
 def tok(repo="myapp", branches=("agent/*",), paths=(), actions=("read", "commit")):
@@ -84,8 +84,8 @@ def test_has_full_path_access():
 
 
 def test_does_not_import_token_store():
-    import agentcommit.scopes as scopes
+    import mainline.scopes as scopes
     src = open(scopes.__file__).read()
     assert "import tokens" not in src
     assert "from .tokens" not in src
-    assert "agentcommit.tokens" not in src
+    assert "mainline.tokens" not in src

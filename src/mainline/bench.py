@@ -40,7 +40,7 @@ def make_repo(
     path.parent.mkdir(parents=True, exist_ok=True)
 
     rng = random.Random(seed)
-    with tempfile.TemporaryDirectory(prefix="agentcommit-bench-") as work:
+    with tempfile.TemporaryDirectory(prefix="mainline-bench-") as work:
         work_path = Path(work)
         init = subprocess.run(
             ["git", "init", "-q", "-b", "main", str(work_path)],
@@ -59,10 +59,10 @@ def make_repo(
 
         env = dict(os.environ)
         env.update(
-            GIT_AUTHOR_NAME="agentcommit",
-            GIT_AUTHOR_EMAIL="agentcommit@localhost",
-            GIT_COMMITTER_NAME="agentcommit",
-            GIT_COMMITTER_EMAIL="agentcommit@localhost",
+            GIT_AUTHOR_NAME="mainline",
+            GIT_AUTHOR_EMAIL="mainline@localhost",
+            GIT_COMMITTER_NAME="mainline",
+            GIT_COMMITTER_EMAIL="mainline@localhost",
         )
         for args in (("add", "-A"), ("commit", "-q", "-m", "seed")):
             proc = subprocess.run(
@@ -120,7 +120,7 @@ def compare(repo_path, rev: str, files: list[str]) -> dict:
         raise ValueError("files must be a non-empty list")
     repo_path = Path(repo_path)
 
-    with tempfile.TemporaryDirectory(prefix="agentcommit-bench-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="mainline-bench-") as tmp:
         tmp_path = Path(tmp)
         check_store = ObjectStore(
             LocalSource(repo_path), ObjectCache(tmp_path / "check-cache")

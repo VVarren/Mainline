@@ -6,10 +6,10 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit import cli
-from agentcommit.pushretry import clear, pending, record_failure, retry, scrub
-from agentcommit.server import create_app
-from agentcommit.upstream import ensure_mirror
+from mainline import cli
+from mainline.pushretry import clear, pending, record_failure, retry, scrub
+from mainline.server import create_app
+from mainline.upstream import ensure_mirror
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 SID = "11111111-2222-3333-4444-555555555555"
@@ -207,4 +207,4 @@ def test_cli_nothing(capsys, env):
 
 def test_cli_unknown_repo(capsys, env):
     code, out, err = run(capsys, env, repo="nope")
-    assert code == 1 and out == "" and err.startswith("agentcommit: ")
+    assert code == 1 and out == "" and err.startswith("mainline: ")

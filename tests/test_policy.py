@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from agentcommit.policy import Policy, approvals, approve, auto_approvable, matches, required_approvals
+from mainline.policy import Policy, approvals, approve, auto_approvable, matches, required_approvals
 
 S1 = "1" * 40
 S2 = "2" * 40

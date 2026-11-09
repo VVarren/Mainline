@@ -4,12 +4,12 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit import mergequeue
-from agentcommit.gitwrite import build_commit
-from agentcommit.llmreview import FakeReviewer, LLMReview, LLMReviewError
-from agentcommit.server import create_app
-from agentcommit.store import open_store, save_session
-from agentcommit.tokens import create_token
+from mainline import mergequeue
+from mainline.gitwrite import build_commit
+from mainline.llmreview import FakeReviewer, LLMReview, LLMReviewError
+from mainline.server import create_app
+from mainline.store import open_store, save_session
+from mainline.tokens import create_token
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 SID = "session-auth"
@@ -193,7 +193,7 @@ def test_login_sets_cookie(env):
     assert r.headers["location"] == "/review/myapp"
     cookie = r.headers["set-cookie"]
     low = cookie.lower()
-    assert cookie.startswith("agentcommit_token=")
+    assert cookie.startswith("mainline_token=")
     assert "httponly" in low and "samesite=strict" in low and "path=/review" in low
     assert "secure" not in low
 
@@ -247,7 +247,7 @@ def test_logout(env):
     login(env, token(env, ["read"]))
     r = env["auth"].post("/review/logout", headers=ORIGIN, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/review/login"
-    assert "agentcommit_token=" in r.headers["set-cookie"]
+    assert "mainline_token=" in r.headers["set-cookie"]
     assert env["auth"].get("/review/myapp", follow_redirects=False).status_code == 303
 
 

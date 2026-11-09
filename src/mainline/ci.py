@@ -64,7 +64,7 @@ class CommandCI:
     def run(self, repo, sha, *, changes=()) -> CIResult:
         """Run the command against ``sha`` and clean up the worktree."""
         start = time.monotonic()
-        tmp = Path(tempfile.mkdtemp(prefix="agentcommit-ci-"))
+        tmp = Path(tempfile.mkdtemp(prefix="mainline-ci-"))
         worktree = tmp / "wt"
         try:
             added = subprocess.run(

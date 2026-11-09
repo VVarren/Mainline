@@ -4,10 +4,10 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit import audit, gitwrite
-from agentcommit.audit import recent
-from agentcommit.server import create_app
-from agentcommit.tokens import create_token
+from mainline import audit, gitwrite
+from mainline.audit import recent
+from mainline.server import create_app
+from mainline.tokens import create_token
 
 SID = "11111111-2222-3333-4444-555555555555"
 BOUND = "bbbbbbbb-2222-3333-4444-555555555555"

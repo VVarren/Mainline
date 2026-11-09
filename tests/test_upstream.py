@@ -6,9 +6,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from agentcommit import cli, upstream
-from agentcommit.server import create_app
-from agentcommit.upstream import UpstreamError, ensure_mirror, fetch, push_branch
+from mainline import cli, upstream
+from mainline.server import create_app
+from mainline.upstream import UpstreamError, ensure_mirror, fetch, push_branch
 
 SID = "11111111-2222-3333-4444-555555555555"
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
@@ -222,7 +222,7 @@ def test_no_upstream_mode_has_no_pushed_key(gh):
     assert rev(gh["origin"], "refs/heads/agent/fix") is None
 
 
-# --- agentcommit serve ---
+# --- mainline serve ---
 
 def test_serve_help():
     with pytest.raises(SystemExit) as exc:
@@ -260,4 +260,4 @@ def test_serve_bad_repo_value(gh, monkeypatch, capsys):
     code = cli.main(["serve", "--repos-root", str(gh["root"]), "--db", str(gh["tmp"] / "p.db"),
                      "--repo", "no-equals-sign"])
     assert code == 1
-    assert capsys.readouterr().err.startswith("agentcommit: ")
+    assert capsys.readouterr().err.startswith("mainline: ")

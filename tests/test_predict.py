@@ -3,8 +3,8 @@ import subprocess
 
 import pytest
 
-from agentcommit.gitwrite import build_commit
-from agentcommit.predict import changed_paths, overlapping_branches
+from mainline.gitwrite import build_commit
+from mainline.predict import changed_paths, overlapping_branches
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 

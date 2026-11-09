@@ -158,8 +158,8 @@ def create_app(
     repos_root: str | Path,
     db_path: str | Path,
     *,
-    author_name: str = "agentcommit",
-    author_email: str = "agentcommit@localhost",
+    author_name: str = "mainline",
+    author_email: str = "mainline@localhost",
     upstream: bool = False,
     require_auth: bool = False,
     audit: bool = False,
@@ -175,7 +175,7 @@ def create_app(
     def authenticate(http_request: Request) -> None:
         if http_request.url.path.startswith("/review"):
             token = None
-            cookie = http_request.cookies.get("agentcommit_token")
+            cookie = http_request.cookies.get("mainline_token")
             if cookie:
                 try:
                     token = tokens.verify_token(db_path, cookie)
@@ -1016,7 +1016,7 @@ def create_app(
             target = "/review/"
         response = RedirectResponse(target, status_code=303)
         response.set_cookie(
-            "agentcommit_token",
+            "mainline_token",
             token_string,
             path="/review",
             httponly=True,
@@ -1030,7 +1030,7 @@ def create_app(
         if not origin_ok(http_request):
             return page_error(http_request, 403, "invalid origin")
         response = RedirectResponse("/review/login", status_code=303)
-        response.delete_cookie("agentcommit_token", path="/review")
+        response.delete_cookie("mainline_token", path="/review")
         return response
 
     @app.get("/review/{repo}")

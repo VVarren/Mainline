@@ -8,11 +8,11 @@ import types
 
 import pytest
 
-from agentcommit import cli, fusemount
-from agentcommit.fusemount import FuseUnavailable, LazyOps, load_fuse, mount
-from agentcommit.lazyfs import LazyTree
-from agentcommit.objcache import ObjectCache
-from agentcommit.objclient import LocalSource, ObjectStore
+from mainline import cli, fusemount
+from mainline.fusemount import FuseUnavailable, LazyOps, load_fuse, mount
+from mainline.lazyfs import LazyTree
+from mainline.objcache import ObjectCache
+from mainline.objclient import LocalSource, ObjectStore
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
@@ -60,7 +60,7 @@ def oserr(fn, *args):
 # --- import safety ---
 
 def test_importing_does_not_load_fuse():
-    code = "import agentcommit.fusemount, agentcommit.cli, sys; print('mfusepy' in sys.modules)"
+    code = "import mainline.fusemount, mainline.cli, sys; print('mfusepy' in sys.modules)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.strip() == "False"
 
@@ -74,7 +74,7 @@ def test_load_fuse_missing(monkeypatch):
         return real_import(name, *a, **k)
 
     monkeypatch.setattr("builtins.__import__", fake_import)
-    with pytest.raises(FuseUnavailable, match=r"agentcommit\[fuse\]"):
+    with pytest.raises(FuseUnavailable, match=r"mainline\[fuse\]"):
         load_fuse()
 
 
@@ -233,18 +233,18 @@ def test_cli_local_mount(capsys, env, monkeypatch):
 
 def test_cli_fuse_unavailable(capsys, env, monkeypatch):
     def broken():
-        raise FuseUnavailable("install agentcommit[fuse] and macFUSE")
+        raise FuseUnavailable("install mainline[fuse] and macFUSE")
 
     monkeypatch.setattr(fusemount, "load_fuse", broken)
     code, _, err = run_cli(capsys, *local_args(env))
-    assert code == 1 and err.startswith("agentcommit: ") and "macFUSE" in err
+    assert code == 1 and err.startswith("mainline: ") and "macFUSE" in err
 
 
 def test_cli_server_mount_with_token_file(capsys, env, monkeypatch):
     from fastapi.testclient import TestClient
-    from agentcommit import objclient
-    from agentcommit.server import create_app
-    from agentcommit.tokens import create_token
+    from mainline import objclient
+    from mainline.server import create_app
+    from mainline.tokens import create_token
 
     db = env["tmp"] / "data" / "server.db"
     app_client = TestClient(create_app(env["root"], db, require_auth=True))
@@ -293,14 +293,14 @@ def test_cli_errors(capsys, env, monkeypatch, change):
         del args[i:i + 2]
         args += ["--server", "http://testserver", "--token-file", str(env["tmp"] / "no-token")]
     code, out, err = run_cli(capsys, *args)
-    assert code == 1 and err.startswith("agentcommit: ")
+    assert code == 1 and err.startswith("mainline: ")
     assert fake.calls == []
 
 
 # --- a real mount, only where FUSE is available and explicitly enabled ---
 
 def _fuse_ready():
-    if os.environ.get("AGENTCOMMIT_TEST_FUSE") != "1":
+    if os.environ.get("MAINLINE_TEST_FUSE") != "1":
         return False
     try:
         load_fuse()
@@ -309,9 +309,9 @@ def _fuse_ready():
         return False
 
 
-@pytest.mark.skipif(not _fuse_ready(), reason="set AGENTCOMMIT_TEST_FUSE=1 on a machine with FUSE")
+@pytest.mark.skipif(not _fuse_ready(), reason="set MAINLINE_TEST_FUSE=1 on a machine with FUSE")
 def test_real_mount(env):
-    proc = subprocess.Popen([sys.executable, "-m", "agentcommit.cli", "mount", *local_args(env)])
+    proc = subprocess.Popen([sys.executable, "-m", "mainline.cli", "mount", *local_args(env)])
     try:
         for _ in range(100):
             if (env["mnt"] / "README.md").exists():
@@ -332,5 +332,5 @@ def test_cli_server_unreachable(capsys, env, monkeypatch):
     monkeypatch.setattr(fusemount, "load_fuse", lambda: fake)
     code, out, err = run_cli(capsys, "--server", "http://127.0.0.1:9", "--repo", "myapp", "--rev", "main",
                              "--mountpoint", str(env["mnt"]), "--cache-dir", str(env["tmp"] / "c5"))
-    assert code == 1 and err.startswith("agentcommit: ")
+    assert code == 1 and err.startswith("mainline: ")
     assert fake.calls == []

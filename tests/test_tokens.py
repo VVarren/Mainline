@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from agentcommit.tokens import Token, TokenError, create_token, list_tokens, revoke_token, verify_token
+from mainline.tokens import Token, TokenError, create_token, list_tokens, revoke_token, verify_token
 
 T0 = datetime(2026, 11, 7, 12, 0, 0, tzinfo=timezone.utc)
 SID = "11111111-2222-3333-4444-555555555555"

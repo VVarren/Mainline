@@ -6,8 +6,8 @@ import time
 
 import pytest
 
-from agentcommit import cli, mergequeue
-from agentcommit.gitwrite import build_commit
+from mainline import cli, mergequeue
+from mainline.gitwrite import build_commit
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 PY = shlex.quote(sys.executable)
@@ -133,19 +133,19 @@ def test_run_loop(capsys, env, monkeypatch):
 ])
 def test_run_bad_numbers(capsys, env, extra):
     code, out, err = cmd(capsys, env, "run", *extra)
-    assert code == 1 and out == "" and err.startswith("agentcommit: ")
+    assert code == 1 and out == "" and err.startswith("mainline: ")
 
 
 def test_run_unknown_repo(capsys, env):
     code = cli.main(["queue", "run", "--repos-root", str(env["root"]), "--db", str(env["db"]),
                      "--repo", "nope", "--ci-command", ci_cmd()])
     _, err = capsys.readouterr()
-    assert code == 1 and err.startswith("agentcommit: ")
+    assert code == 1 and err.startswith("mainline: ")
 
 
 def test_run_empty_ci_command(capsys, env):
     code, _, err = cmd(capsys, env, "run", ci="   ")
-    assert code == 1 and err.startswith("agentcommit: ")
+    assert code == 1 and err.startswith("mainline: ")
 
 
 # --- queue rollback ---
@@ -187,4 +187,4 @@ def test_rollback_not_found_exit_2(capsys, env):
 
 def test_rollback_bad_window(capsys, env):
     code, out, err = cmd(capsys, env, "rollback", "--window", "0")
-    assert code == 1 and out == "" and err.startswith("agentcommit: ")
+    assert code == 1 and out == "" and err.startswith("mainline: ")

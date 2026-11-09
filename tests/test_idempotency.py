@@ -4,8 +4,8 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit import gitwrite, idempotency
-from agentcommit.server import create_app
+from mainline import gitwrite, idempotency
+from mainline.server import create_app
 
 SID = "11111111-2222-3333-4444-555555555555"
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")

@@ -1,8 +1,8 @@
 import pytest
 
-from agentcommit import cli
-from agentcommit.scopes import action_allowed
-from agentcommit.tokens import create_token, list_tokens, verify_token
+from mainline import cli
+from mainline.scopes import action_allowed
+from mainline.tokens import create_token, list_tokens, verify_token
 
 
 @pytest.fixture

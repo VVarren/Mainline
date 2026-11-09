@@ -4,9 +4,9 @@ import subprocess
 
 import pytest
 
-from agentcommit import why
-from agentcommit.provenance import Provenance, save_provenance, with_trailers
-from agentcommit.store import get_session, open_store
+from mainline import why
+from mainline.provenance import Provenance, save_provenance, with_trailers
+from mainline.store import get_session, open_store
 
 SID = "11111111-2222-3333-4444-555555555555"
 MODEL = "claude-opus-5-5"
@@ -175,7 +175,7 @@ def test_why_finds_server_style_commit(repo, tmp_path, monkeypatch, capsys):
     sha = commit_with(repo, with_trailers("Add x", prov))
     save_provenance(db, prov)
 
-    monkeypatch.setenv("AGENTCOMMIT_DB", str(db))
+    monkeypatch.setenv("MAINLINE_DB", str(db))
     monkeypatch.chdir(repo)
     code = why.main(["app.py:1"])
     out = capsys.readouterr().out

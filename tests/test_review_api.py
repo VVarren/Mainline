@@ -4,12 +4,12 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit import mergequeue
-from agentcommit.gitwrite import build_commit
-from agentcommit.llmreview import FakeReviewer, LLMReview, LLMReviewError
-from agentcommit.server import create_app
-from agentcommit.store import open_store, save_session
-from agentcommit.tokens import create_token
+from mainline import mergequeue
+from mainline.gitwrite import build_commit
+from mainline.llmreview import FakeReviewer, LLMReview, LLMReviewError
+from mainline.server import create_app
+from mainline.store import open_store, save_session
+from mainline.tokens import create_token
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 SID = "session-auth"

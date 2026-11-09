@@ -5,9 +5,9 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit import audit, gitwrite
-from agentcommit.server import create_app
-from agentcommit.upstream import UpstreamError, ensure_mirror
+from mainline import audit, gitwrite
+from mainline.server import create_app
+from mainline.upstream import UpstreamError, ensure_mirror
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 

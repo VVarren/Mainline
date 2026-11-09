@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from agentcommit.gitread import BadRequest, GitReadError, NotFound, diff, list_tree, read_file, resolve
+from mainline.gitread import BadRequest, GitReadError, NotFound, diff, list_tree, read_file, resolve
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 BINARY = bytes(range(256)) * 4

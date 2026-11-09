@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from agentcommit.gitwrite import OpError, build_commit
+from mainline.gitwrite import OpError, build_commit
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
@@ -55,7 +55,7 @@ def build(bare, ops, base=None, message="Agent change"):
 
 
 def leftover_indexes(bare):
-    return [p.name for p in Path(bare).iterdir() if p.name.startswith("agentcommit-index-")]
+    return [p.name for p in Path(bare).iterdir() if p.name.startswith("mainline-index-")]
 
 
 # --- happy paths ---

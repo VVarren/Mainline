@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from agentcommit.leases import (Lease, LeaseConflict, LeaseError, acquire, active, conflicts,
+from mainline.leases import (Lease, LeaseConflict, LeaseError, acquire, active, conflicts,
                                 overlaps, release, renew)
 
 T0 = datetime(2026, 11, 7, 12, 0, 0, tzinfo=timezone.utc)

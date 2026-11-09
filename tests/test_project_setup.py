@@ -11,17 +11,17 @@ def _pyproject():
 
 
 def test_version():
-    import agentcommit
+    import mainline
 
-    assert agentcommit.__version__ == "0.1.0"
+    assert mainline.__version__ == "0.1.0"
 
 
 def test_pyproject_metadata():
     data = _pyproject()
     project = data["project"]
-    assert project["name"] == "agentcommit"
+    assert project["name"] == "mainline"
     assert project["requires-python"].replace(" ", "") == ">=3.11"
-    assert project["scripts"]["why"] == "agentcommit.why:main"
+    assert project["scripts"]["why"] == "mainline.why:main"
 
 
 def test_pytest_is_dev_dependency():
@@ -31,7 +31,7 @@ def test_pytest_is_dev_dependency():
 
 
 def test_why_main_prints_usage(capsys):
-    from agentcommit import why
+    from mainline import why
 
     code = why.main([])
     assert code in (0, None)

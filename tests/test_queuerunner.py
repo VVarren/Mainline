@@ -3,10 +3,10 @@ import subprocess
 
 import pytest
 
-from agentcommit import mergequeue
-from agentcommit.ci import CIResult, FakeCI
-from agentcommit.gitwrite import build_commit
-from agentcommit.queuerunner import process_batch
+from mainline import mergequeue
+from mainline.ci import CIResult, FakeCI
+from mainline.gitwrite import build_commit
+from mainline.queuerunner import process_batch
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 SID = "session-a"

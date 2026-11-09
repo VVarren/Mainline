@@ -5,9 +5,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit import cli, leases
-from agentcommit.server import create_app
-from agentcommit.store import get_session, open_store
+from mainline import cli, leases
+from mainline.server import create_app
+from mainline.store import get_session, open_store
 
 A = "session-a"
 B = "session-b"

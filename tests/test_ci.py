@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from agentcommit.ci import CIResult, CommandCI, FakeCI
+from mainline.ci import CIResult, CommandCI, FakeCI
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 PY = shlex.quote(sys.executable)

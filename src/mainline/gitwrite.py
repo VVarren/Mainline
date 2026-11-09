@@ -147,7 +147,7 @@ def build_commit(
     if not base_sha:
         raise OpError(f"unknown base revision: {base!r}")
 
-    fd, index_name = tempfile.mkstemp(dir=repo, prefix="agentcommit-index-")
+    fd, index_name = tempfile.mkstemp(dir=repo, prefix="mainline-index-")
     os.close(fd)
     index_path = Path(index_name)
     env["GIT_INDEX_FILE"] = str(index_path)

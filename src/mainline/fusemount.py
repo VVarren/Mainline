@@ -19,7 +19,7 @@ def load_fuse():
     except (ImportError, OSError) as exc:
         raise FuseUnavailable(
             "FUSE support is not installed; run "
-            "pip install 'agentcommit[fuse]' and, on macOS, install macFUSE"
+            "pip install 'mainline[fuse]' and, on macOS, install macFUSE"
         ) from exc
     return mfusepy
 

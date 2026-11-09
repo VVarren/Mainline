@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from agentcommit.objcache import LayeredCache, ObjectCache, TreeEntry, blob_sha, tree_sha
+from mainline.objcache import LayeredCache, ObjectCache, TreeEntry, blob_sha, tree_sha
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 T1 = "a" * 40

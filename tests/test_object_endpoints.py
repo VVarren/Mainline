@@ -4,8 +4,8 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-from agentcommit.server import create_app
-from agentcommit.tokens import create_token
+from mainline.server import create_app
+from mainline.tokens import create_token
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 BINARY = bytes(range(256)) * 2

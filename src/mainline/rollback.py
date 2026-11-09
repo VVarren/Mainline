@@ -9,8 +9,8 @@ from pathlib import Path
 from . import mergequeue
 from .gitwrite import update_branch
 
-_AUTHOR_NAME = "agentcommit"
-_AUTHOR_EMAIL = "agentcommit@localhost"
+_AUTHOR_NAME = "mainline"
+_AUTHOR_EMAIL = "mainline@localhost"
 
 
 def _run(repo: Path, args: list[str], *, env: dict | None = None, input: str | None = None):

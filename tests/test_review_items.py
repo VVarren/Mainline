@@ -3,9 +3,9 @@ import subprocess
 
 import pytest
 
-from agentcommit import mergequeue
-from agentcommit.gitwrite import build_commit
-from agentcommit.review import ReviewCommit, ReviewFile, ReviewItem, diff, get_item, list_items
+from mainline import mergequeue
+from mainline.gitwrite import build_commit
+from mainline.review import ReviewCommit, ReviewFile, ReviewItem, diff, get_item, list_items
 
 ENV_BASE = dict(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 

@@ -8,7 +8,7 @@ PLAN.md
 *.db
 *.sqlite
 *.sqlite3
-.agentcommit/
+.mainline/
 
 # Python
 __pycache__/
@@ -30,3 +30,4 @@ htmlcov/
 .DS_Store
 .idea/
 .vscode/
+.agentcommit/

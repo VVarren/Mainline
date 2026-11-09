@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from agentcommit import cli
+from mainline import cli
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,7 +39,7 @@ def bash_commands(settings, event):
 
 
 def ours(cmds, module):
-    return [c for c in cmds if f"agentcommit.{module}" in c]
+    return [c for c in cmds if f"mainline.{module}" in c]
 
 
 def load(repo):
@@ -80,7 +80,7 @@ def test_not_a_repo(tmp_path, monkeypatch, capsys):
     d.mkdir()
     monkeypatch.chdir(d)
     assert cli.main(["install"]) == 1
-    assert capsys.readouterr().err.startswith("agentcommit: ")
+    assert capsys.readouterr().err.startswith("mainline: ")
     assert not (d / ".claude").exists()
 
 
@@ -126,7 +126,7 @@ def test_run_twice_no_duplicates(repo):
 def test_existing_hook_with_other_interpreter_not_duplicated(repo):
     settings_path(repo).parent.mkdir()
     settings_path(repo).write_text(json.dumps({"hooks": {"PreToolUse": [
-        {"matcher": "Bash", "hooks": [{"type": "command", "command": "/old/python -m agentcommit.hook_trailers"}]}
+        {"matcher": "Bash", "hooks": [{"type": "command", "command": "/old/python -m mainline.hook_trailers"}]}
     ]}}))
     install(repo)
     s = load(repo)
@@ -166,7 +166,7 @@ def test_invalid_settings_not_overwritten(repo, capsys, content):
     settings_path(repo).write_text(content)
     (repo / ".gitignore").write_text("node_modules/\n")
     assert install(repo) == 1
-    assert capsys.readouterr().err.startswith("agentcommit: ")
+    assert capsys.readouterr().err.startswith("mainline: ")
     assert settings_path(repo).read_text() == content
     assert (repo / ".gitignore").read_text() == "node_modules/\n"
 
@@ -176,16 +176,16 @@ def test_invalid_settings_not_overwritten(repo, capsys, content):
 def test_gitignore_created(repo):
     install(repo)
     lines = (repo / ".gitignore").read_text().splitlines()
-    assert ".agentcommit/" in lines
+    assert ".mainline/" in lines
 
 
 def test_gitignore_appended_without_newline(repo):
     (repo / ".gitignore").write_text("node_modules/\n*.log")
     install(repo)
-    assert (repo / ".gitignore").read_text() == "node_modules/\n*.log\n.agentcommit/\n"
+    assert (repo / ".gitignore").read_text() == "node_modules/\n*.log\n.mainline/\n"
 
 
-@pytest.mark.parametrize("existing", [".agentcommit/", ".agentcommit", "/.agentcommit/", "/.agentcommit"])
+@pytest.mark.parametrize("existing", [".mainline/", ".mainline", "/.mainline/", "/.mainline"])
 def test_gitignore_already_present(repo, existing):
     content = f"dist/\n{existing}\n"
     (repo / ".gitignore").write_text(content)
@@ -195,7 +195,7 @@ def test_gitignore_already_present(repo, existing):
 
 def test_db_actually_ignored(repo):
     install(repo)
-    db = repo / ".agentcommit" / "provenance.db"
+    db = repo / ".mainline" / "provenance.db"
     db.parent.mkdir()
     db.write_text("x")
     r = subprocess.run(["git", "-C", str(repo), "check-ignore", "-q", str(db)])
@@ -206,13 +206,13 @@ def test_db_actually_ignored(repo):
 
 def test_console_script_declared():
     scripts = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["scripts"]
-    assert scripts["agentcommit"] == "agentcommit.cli:main"
-    assert scripts["why"] == "agentcommit.why:main"
+    assert scripts["mainline"] == "mainline.cli:main"
+    assert scripts["why"] == "mainline.why:main"
 
 
 def test_console_script_runs(repo):
-    exe = Path(sys.executable).parent / "agentcommit"
-    assert exe.exists(), "console script 'agentcommit' not installed"
+    exe = Path(sys.executable).parent / "mainline"
+    assert exe.exists(), "console script 'mainline' not installed"
     r = subprocess.run([str(exe), "install", "--repo", str(repo), "--dry-run"], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     json.loads(r.stdout)

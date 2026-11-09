@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from agentcommit import why
-from agentcommit.store import open_store, save_session
+from mainline import why
+from mainline.store import open_store, save_session
 
 SID = "11111111-2222-3333-4444-555555555555"
 MODEL = "claude-opus-5-5"
@@ -40,7 +40,7 @@ def repo(tmp_path, monkeypatch):
     human_hash = git(r, "rev-parse", "HEAD")
 
     db = tmp_path / "store" / "p.db"
-    monkeypatch.setenv("AGENTCOMMIT_DB", str(db))
+    monkeypatch.setenv("MAINLINE_DB", str(db))
     monkeypatch.chdir(r)
     return {"path": r, "agent": agent_hash, "human": human_hash, "db": db}
 

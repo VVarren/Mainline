@@ -2,8 +2,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-import agentcommit.audit as audit
-from agentcommit.audit import recent, record
+import mainline.audit as audit
+from mainline.audit import recent, record
 
 T0 = datetime(2026, 11, 7, 12, 0, 0, tzinfo=timezone.utc)
 KEYS = {"id", "ts", "token_id", "session_id", "repo", "method", "path", "status", "detail"}
