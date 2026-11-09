@@ -125,9 +125,9 @@ Run any command with `--help` for all options. The FastAPI app also serves inter
 
 ## Configuration
 
-| Variable | Used for |
+| Variable | Purpose |
 |---|---|
-| `MAINLINE_DB` | Where `why` and the hooks keep transcripts (default `.mainline/provenance.db` in the repo) |
+| `MAINLINE_DB` | Where `why` and the hooks keep transcripts (default: `.mainline/provenance.db` in the repo) |
 | `MAINLINE_MODEL` | Model name recorded in the `Agent-Model` trailer |
 | `ANTHROPIC_API_KEY` | Claude summaries on the review page (or an `ant auth login` profile) |
 
@@ -147,11 +147,13 @@ Run any command with `--help` for all options. The FastAPI app also serves inter
 
 ## Development
 
+Run the full test suite from the repository root:
+
 ```bash
 uv run pytest
 ```
 
-Tests use local bare repos as stand-ins for GitHub, a fake CI runner and a fake LLM reviewer, so they never touch the network. The real FUSE mount test only runs with `MAINLINE_TEST_FUSE=1` on a machine with FUSE.
+The tests use local bare repositories as stand-ins for GitHub, plus a fake CI runner and LLM reviewer, so they never touch the network. The real FUSE mount test only runs with `MAINLINE_TEST_FUSE=1` on a machine with FUSE.
 
 ## License
 
